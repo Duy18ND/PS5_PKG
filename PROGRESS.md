@@ -38,6 +38,12 @@ bố cục mobile không tràn (đã đo `scrollWidth == clientWidth`).
 **Ghi chú**: phiên T6 bị dừng để lại 1 tiến trình thử nghiệm chiếm cổng 18000/19090 (PS5 giả trong thư
 mục tạm `ps5hub_t6_qa_*`) — đã tắt.
 
+**Bổ sung sau QA trình duyệt (Gemini)**
+- Chống dựng lại DOM khi poll `/api/games`, `/api/queue`, `/api/logs` không đổi (`lastRenderKeys`), giữ
+  nguyên focus bàn phím và tránh ngắt thao tác click.
+- Tab Nhật ký: kết quả `sent`/`queued`/`resumed` dùng badge xanh (`ok`), mở rộng ô tìm kiếm log tránh cắt chữ.
+- Mobile (`≤ 480px`): giữ nhãn 3 tab trên 1 dòng; ẩn nút "Cài tất cả (đúng thứ tự)" trên thẻ chỉ có 1 gói.
+
 ---
 
 ## T7 — Send To + run.bat

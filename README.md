@@ -3,8 +3,8 @@
 Tool chạy trên PC Windows: nhận file `.pkg` PS4, hiện danh mục game, gửi lệnh cài sang PS5
 (FW 10.40 + etaHEN DPI) qua mạng LAN. PS5 tự tải và cài — không cần USB, không tốn gấp đôi dung lượng.
 
-> Trạng thái: đọc pkg, danh mục, API, gửi lệnh cài qua DPI **v1** đã xong; DPI **v2** cần điền endpoint
-> (xem dưới); giao diện web (T6) chưa làm. Xem [PROGRESS.md](PROGRESS.md).
+> Trạng thái: đọc pkg, danh mục, API, Web UI (T6), Send To (T7), gửi lệnh cài qua DPI **v1** đã xong;
+> DPI **v2** cần điền endpoint (xem dưới); chờ review chéo (T8) và test PS5 thật (T9). Xem [PROGRESS.md](PROGRESS.md).
 
 ## Luật an toàn (đọc trước)
 

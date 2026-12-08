@@ -102,3 +102,11 @@ def test_upload_uses_raw_body_xhr() -> None:
     assert "xhr.send(file)" in js
     assert "FormData" not in js
     assert "confirm_missing_base" in js
+
+
+def test_polling_skips_redundant_dom_rebuilds() -> None:
+    """Polling must dedupe unchanged renders so focus and clicks aren't interrupted."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "lastRenderKeys" in js
+    assert '"sent"' in js
+

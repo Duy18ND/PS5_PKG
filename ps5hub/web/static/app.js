@@ -49,6 +49,11 @@
     uploads: [],
     busyPackages: new Set(),
     busyTitles: new Set(),
+    lastRenderKeys: {
+      games: null,
+      queue: null,
+      logs: null,
+    },
     safetyAcknowledged: false,
     safetyForced: false,
     pollTimers: {
@@ -715,7 +720,20 @@
     return el("div", { className: "pkg-row" }, rowChildren);
   }
 
-  function renderGames() {
+  function renderGames(force) {
+    const renderKey = JSON.stringify([
+      state.games,
+      state.gamesLoaded,
+      state.gamesError,
+      state.searchQuery,
+      state.statusFilter,
+      isInstallAvailable(),
+      Array.from(state.busyPackages).sort(),
+      Array.from(state.busyTitles).sort(),
+    ]);
+    if (!force && renderKey === state.lastRenderKeys.games) return;
+    state.lastRenderKeys.games = renderKey;
+
     const titles = state.games.titles || [];
     const others = state.games.others || [];
 
@@ -779,17 +797,22 @@
         },
       });
 
+      const headActions = pkgs.length > 1 ? [installAllBtn] : [];
+      const metaChildren = [
+        el("h3", { className: "game-card__title", text: group.title || group.title_id }),
+        el("div", { className: "game-card__sub" }, [
+          el("span", { className: "cusa-tag mono", text: group.title_id }),
+          el("span", { className: "mono", text: pkgs.length + " gói · " + formatBytes(group.total_size) }),
+        ]),
+      ];
+      if (headActions.length > 0) {
+        metaChildren.push(el("div", { className: "game-card__head-actions" }, headActions));
+      }
+
       const cardChildren = [
         el("div", { className: "game-card__head" }, [
           buildCoverNode(group.icon_url, group.title),
-          el("div", { className: "game-card__meta" }, [
-            el("h3", { className: "game-card__title", text: group.title || group.title_id }),
-            el("div", { className: "game-card__sub" }, [
-              el("span", { className: "cusa-tag mono", text: group.title_id }),
-              el("span", { className: "mono", text: pkgs.length + " gói · " + formatBytes(group.total_size) }),
-            ]),
-            el("div", { className: "game-card__head-actions" }, [installAllBtn]),
-          ]),
+          el("div", { className: "game-card__meta" }, metaChildren),
         ]),
       ];
 
@@ -891,7 +914,11 @@
     ]);
   }
 
-  function renderQueue() {
+  function renderQueue(force) {
+    const renderKey = JSON.stringify([state.queue, Array.from(state.busyPackages).sort()]);
+    if (!force && renderKey === state.lastRenderKeys.queue) return;
+    state.lastRenderKeys.queue = renderKey;
+
     const q = state.queue;
     const notice = $("queue-notice");
     const pauseBtn = $("btn-queue-pause");
@@ -978,7 +1005,17 @@
 
   // ---------------------------------------------------------------- Rendering: Logs
 
-  function renderLogs() {
+  function renderLogs(force) {
+    const renderKey = JSON.stringify([
+      state.logs,
+      state.logsLoaded,
+      state.logsError,
+      state.logSearch,
+      state.logResultFilter,
+    ]);
+    if (!force && renderKey === state.lastRenderKeys.logs) return;
+    state.lastRenderKeys.logs = renderKey;
+
     const logs = state.logs || [];
     $("badge-logs-count").textContent = String(logs.length);
     $("logs-loading").hidden = state.logsLoaded || Boolean(state.logsError);
@@ -992,9 +1029,11 @@
     }
 
     const q = state.logSearch.trim().toLowerCase();
+    const okResults = new Set(["ok", "sent", "queued", "resumed"]);
+    const warnResults = new Set(["warn", "skipped", "duplicate", "paused", "removed"]);
     const filtered = logs.filter(function (row) {
-      if (state.logResultFilter === "ok" && row.result !== "ok") return false;
-      if (state.logResultFilter === "error" && row.result === "ok") return false;
+      if (state.logResultFilter === "ok" && !okResults.has(row.result)) return false;
+      if (state.logResultFilter === "error" && okResults.has(row.result)) return false;
       if (q) {
         const hay = [row.action, row.result, row.message, row.package_id != null ? "#" + row.package_id : ""]
           .join(" ")
@@ -1017,12 +1056,11 @@
     $("logs-table-wrap").hidden = false;
 
     filtered.forEach(function (row) {
-      const resCls =
-        row.result === "ok"
-          ? "badge--ok"
-          : row.result === "warn" || row.result === "skipped"
-            ? "badge--warn"
-            : "badge--danger";
+      const resCls = okResults.has(row.result)
+        ? "badge--ok"
+        : warnResults.has(row.result)
+          ? "badge--warn"
+          : "badge--danger";
       const tr = el("tr", null, [
         el("td", { className: "mono", text: formatTime(row.at) }),
         el("td", { className: "mono", text: row.action || "--" }),
