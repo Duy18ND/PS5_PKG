@@ -8,10 +8,35 @@
 | T3 Pkg server Range | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 158 test pass; đã thử curl trên uvicorn thật |
 | T4 DPI + hàng đợi | ✅ Code xong (2026-12-08, Claude Opus 5.5) | 294 test pass; v1 đầy đủ; v2 chờ T0 điền endpoint vào config |
 | T5 Catalog + watcher + API | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 242 test pass; đã chạy thử đầu-cuối |
-| T6 Web UI | ⬜ | |
+| T6 Web UI | ✅ Xong (2026-12-08; viết trong phiên bị dừng, review + kiểm tra bởi Claude Sonnet 5.5) | 5 test; đã chụp màn hình desktop + mobile |
 | T7 Send To | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 10 test mới; đã thử cài/gỡ shortcut thật |
 | T8 Review chéo | ⬜ | |
 | T9 Test PS5 thật | ⬜ | |
+
+---
+
+## T6 — Web UI
+
+Code được viết trong một phiên bị dừng giữa chừng; phiên sau review, chạy thật và commit.
+
+**Có gì** (`ps5hub/web/static/`: `index.html`, `style.css`, `app.js` — HTML/CSS/JS thuần, không CDN)
+- Thanh trên: PS5 online/offline (poll `/api/ps5/status`), chế độ DPI, trạng thái hàng đợi, nút An toàn.
+- Danh mục: thẻ theo game (icon, CUSA, số gói, dung lượng), gói xếp Base → Update → DLC, nút Cài / Đọc lại /
+  Gỡ từng gói, "Cài tất cả (đúng thứ tự)"; cảnh báo thiếu Base; mục riêng cho gói lỗi/trùng kèm lý do;
+  tìm kiếm + lọc trạng thái.
+- Kéo-thả / chọn file → upload body thô qua XHR có thanh tiến trình; kéo thả được ở bất kỳ đâu.
+- Tab Hàng đợi (tạm dừng/tiếp tục/hủy) và Nhật ký.
+- Safety Checklist 5 mục bắt buộc tick mỗi phiên (sessionStorage), mở lại từ nút An toàn.
+- 409 `missing_base` → hộp thoại xác nhận rồi gửi lại với `confirm_missing_base: true`.
+- Không dùng `innerHTML` với dữ liệu từ pkg (chỉ `textContent`/tạo node) → chống XSS.
+
+**Kiểm tra**: 5 test (`tests/test_web_ui.py`); `node --check app.js` OK; chạy app thật với dữ liệu mẫu
+(tên game chứa `<img onerror>`, base + update, game chỉ có DLC, file hỏng) và chụp màn hình bằng Edge
+headless ở 1440px và 520px: XSS hiện thành chữ, thứ tự đúng, cảnh báo thiếu Base, gói lỗi có lý do,
+bố cục mobile không tràn (đã đo `scrollWidth == clientWidth`).
+
+**Ghi chú**: phiên T6 bị dừng để lại 1 tiến trình thử nghiệm chiếm cổng 18000/19090 (PS5 giả trong thư
+mục tạm `ps5hub_t6_qa_*`) — đã tắt.
 
 ---
 
@@ -27,8 +52,6 @@
 **Test**: 10 test mới (`test_send_to.py`). Đã chạy thật install → kiểm tra shortcut trỏ đúng
 `pythonw.exe` + script → uninstall.
 
-**Lưu ý**: lúc làm T7, các file T6 (`web/static/app.js`, `style.css`, `index.html`, `tests/test_web_ui.py`)
-có trong thư mục nhưng **chưa commit** (lần chạy T6 bị dừng giữa chừng) — chưa review, không nằm trong commit T7.
 
 ---
 

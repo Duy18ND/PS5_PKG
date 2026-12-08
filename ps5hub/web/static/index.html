@@ -3,11 +3,363 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>PS5 PKG Hub</title>
-  <!-- T6 thay trang này bằng giao diện thật. Không dùng CDN/font/ảnh từ internet. -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121722' stroke='%232f7cf6' stroke-width='2'/%3E%3Cpath d='M9 21V11h7.5a3.5 3.5 0 0 1 0 7H12v3H9zm3-6h4.2a1 1 0 0 0 0-2H12v2z' fill='%23eef2f8'/%3E%3Ccircle cx='22.5' cy='20.5' r='2.5' fill='%232f7cf6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <h1>PS5 PKG Hub</h1>
-  <p>Đang xây dựng (T1). Kiểm tra trạng thái: <a href="/health">/health</a></p>
+  <!-- Global drag overlay -->
+  <div id="global-drop-overlay" class="drop-overlay" hidden aria-hidden="true">
+    <div class="drop-overlay__card">
+      <svg class="icon icon--xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <p class="drop-overlay__title">Thả file .pkg vào đây để tải lên Inbox</p>
+      <p class="drop-overlay__sub">Tải trực tiếp qua LAN nội bộ, không ghi đè file đã có</p>
+    </div>
+  </div>
+
+  <!-- Top Status Bar -->
+  <header class="topbar" role="banner">
+    <div class="topbar__inner">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <rect x="1" y="1" width="26" height="26" rx="6" fill="#121722" stroke="#2f7cf6" stroke-width="1.6"/>
+            <path d="M8 19V9h6.2a3 3 0 0 1 0 6H10.8v4H8zm2.8-6.4h3.1a.9.9 0 0 0 0-1.8h-3.1v1.8z" fill="#eef2f8"/>
+            <circle cx="19.5" cy="18.2" r="2.1" fill="#2f7cf6"/>
+          </svg>
+        </span>
+        <div class="brand__text">
+          <h1 class="brand__title">PS5 PKG Hub</h1>
+          <span id="app-version" class="brand__version mono">LAN</span>
+        </div>
+      </div>
+
+      <div class="telemetry" role="status" aria-live="polite">
+        <div id="ps5-status-pill" class="pill pill--neutral" title="Đang kiểm tra kết nối PS5…">
+          <span class="pill__dot" aria-hidden="true"></span>
+          <span id="ps5-status-text">Đang kiểm tra PS5…</span>
+          <span id="ps5-ip-text" class="pill__meta mono"></span>
+        </div>
+
+        <div id="dpi-mode-pill" class="pill pill--neutral" title="Chế độ etaHEN DPI">
+          <span class="pill__label">DPI</span>
+          <span id="dpi-mode-text" class="mono">--</span>
+        </div>
+
+        <button id="queue-status-pill" type="button" class="pill pill--neutral pill--button" title="Mở tab Hàng đợi">
+          <span class="pill__dot" aria-hidden="true"></span>
+          <span id="queue-status-text">Hàng đợi: --</span>
+        </button>
+
+        <button id="btn-open-safety" type="button" class="btn btn--ghost btn--sm" title="Mở danh sách kiểm tra an toàn PS5">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <polyline points="9 12 11 14 15 10"/>
+          </svg>
+          <span>An toàn</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Conditional system alert banners -->
+    <div id="system-banners" class="banners" aria-live="polite"></div>
+
+    <!-- Primary Tab Navigation -->
+    <div class="nav-row">
+      <nav class="tabs" role="tablist" aria-label="Chức năng chính">
+        <button id="tab-btn-games" class="tab tab--active" type="button" role="tab" aria-selected="true" aria-controls="panel-games" data-tab="games">
+          <span>Danh mục game</span>
+          <span id="badge-games-count" class="tab__badge mono">0</span>
+        </button>
+        <button id="tab-btn-queue" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-queue" data-tab="queue">
+          <span>Hàng đợi</span>
+          <span id="badge-queue-count" class="tab__badge mono">0</span>
+        </button>
+        <button id="tab-btn-logs" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-logs" data-tab="logs">
+          <span>Nhật ký</span>
+          <span id="badge-logs-count" class="tab__badge mono">0</span>
+        </button>
+      </nav>
+
+      <div class="nav-actions">
+        <span id="inbox-hint" class="inbox-hint mono" title="Thư mục Inbox đang theo dõi"></span>
+        <button id="btn-refresh-all" type="button" class="btn btn--secondary btn--sm">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"/>
+            <polyline points="1 20 1 14 7 14"/>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+          </svg>
+          <span>Làm mới</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 1: GAMES CATALOG -->
+    <section id="panel-games" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-games">
+      <!-- Drag & Drop Upload Zone -->
+      <section class="upload-box" aria-label="Tải lên file PKG">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Kéo thả file .pkg vào đây hoặc bấm để chọn file">
+          <div class="dropzone__left">
+            <span class="dropzone__icon" aria-hidden="true">
+              <svg class="icon icon--lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </span>
+            <div>
+              <div class="dropzone__title">Kéo thả file <span class="mono">.pkg</span> PS4 vào đây để đưa vào Inbox</div>
+              <div class="dropzone__desc">Tải stream trực tiếp không tốn RAM · Sau khi tải xong hệ thống tự đọc metadata</div>
+            </div>
+          </div>
+          <div class="dropzone__actions">
+            <input id="file-input" type="file" accept=".pkg" multiple hidden>
+            <button id="btn-pick-files" type="button" class="btn btn--primary btn--sm">Chọn file .pkg</button>
+          </div>
+        </div>
+        <div id="upload-list" class="upload-list" hidden aria-live="polite"></div>
+      </section>
+
+      <!-- Filter & Summary Toolbar -->
+      <div class="toolbar">
+        <div class="search-wrap">
+          <svg class="icon search-wrap__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input id="games-search" class="input search-wrap__input" type="search" placeholder="Tìm theo tên game, mã CUSA, tên file…" autocomplete="off">
+        </div>
+
+        <div class="filter-group" role="group" aria-label="Lọc trạng thái">
+          <button type="button" class="chip chip--active" data-filter="all">Tất cả</button>
+          <button type="button" class="chip" data-filter="ready">Sẵn sàng</button>
+          <button type="button" class="chip" data-filter="sent">Đã gửi DPI</button>
+          <button type="button" class="chip" data-filter="attention">Cảnh báo / Lỗi</button>
+        </div>
+
+        <div id="catalog-stats" class="catalog-stats mono"></div>
+      </div>
+
+      <!-- Games State / Grid -->
+      <div id="games-loading" class="state-box" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Đang tải danh mục game…</span>
+      </div>
+
+      <div id="games-error" class="state-box state-box--error" hidden></div>
+
+      <div id="games-empty" class="empty-state" hidden>
+        <svg class="icon icon--xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+        <h2 class="empty-state__title">Chưa có gói .pkg nào trong danh mục</h2>
+        <p id="empty-inbox-help" class="empty-state__desc">Kéo thả file .pkg PS4 vào khung tải lên ở trên hoặc chép trực tiếp vào thư mục inbox.</p>
+      </div>
+
+      <div id="games-grid" class="games-grid"></div>
+
+      <!-- Ungrouped / Invalid / Duplicate Packages -->
+      <section id="others-section" class="others-section" hidden>
+        <div class="section-header">
+          <div>
+            <h2 class="section-header__title">Gói chưa phân loại / Lỗi / Trùng lặp</h2>
+            <p class="section-header__sub">Các file đang chờ ổn định, hỏng định dạng, gói PS5 hoặc trùng lặp với gói đã có</p>
+          </div>
+          <span id="others-count" class="badge badge--warn mono">0</span>
+        </div>
+        <div id="others-list" class="others-list"></div>
+      </section>
+    </section>
+
+    <!-- TAB 2: QUEUE -->
+    <section id="panel-queue" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-queue" hidden>
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-header__title">Hàng đợi cài đặt lên PS5</h2>
+          <p class="panel-header__sub">Gửi tuần tự 1 gói mỗi lần theo thứ tự Base → Update → DLC. Trạng thái “Đã gửi DPI” nghĩa là PS5 đã nhận lệnh — kiểm tra tiến trình trên thanh Downloads của PS5.</p>
+        </div>
+        <div class="panel-header__actions">
+          <button id="btn-queue-pause" type="button" class="btn btn--secondary btn--sm">Tạm dừng</button>
+          <button id="btn-queue-resume" type="button" class="btn btn--primary btn--sm">Tiếp tục</button>
+        </div>
+      </div>
+
+      <div id="queue-notice" class="callout" hidden></div>
+
+      <div class="queue-layout">
+        <div class="queue-block">
+          <div class="queue-block__head">
+            <h3 class="queue-block__title">Đang gửi lệnh (tối đa 1 gói)</h3>
+            <span id="queue-running-badge" class="badge badge--neutral">--</span>
+          </div>
+          <div id="queue-current" class="queue-body"></div>
+        </div>
+
+        <div class="queue-block">
+          <div class="queue-block__head">
+            <h3 class="queue-block__title">Danh sách chờ</h3>
+            <span id="queue-pending-count" class="badge badge--neutral mono">0</span>
+          </div>
+          <div id="queue-pending" class="queue-body"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LOGS -->
+    <section id="panel-logs" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-logs" hidden>
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-header__title">Nhật ký hoạt động</h2>
+          <p class="panel-header__sub">Hiển thị tối đa 200 bản ghi gần nhất (mới nhất ở trên)</p>
+        </div>
+        <div class="panel-header__actions">
+          <input id="logs-search" class="input input--sm" type="search" placeholder="Lọc theo hành động, nội dung…" autocomplete="off">
+          <select id="logs-result-filter" class="select select--sm" aria-label="Lọc theo kết quả">
+            <option value="all">Tất cả kết quả</option>
+            <option value="ok">Thành công (ok)</option>
+            <option value="error">Lỗi / cảnh báo</option>
+          </select>
+          <button id="btn-logs-refresh" type="button" class="btn btn--secondary btn--sm">Tải lại</button>
+        </div>
+      </div>
+
+      <div id="logs-loading" class="state-box" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Đang tải nhật ký…</span>
+      </div>
+
+      <div id="logs-error" class="state-box state-box--error" hidden></div>
+
+      <div id="logs-empty" class="empty-state empty-state--compact" hidden>
+        <p class="empty-state__title">Chưa có bản ghi nhật ký nào</p>
+      </div>
+
+      <div id="logs-table-wrap" class="table-wrap" hidden>
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Hành động</th>
+              <th>Kết quả</th>
+              <th>Gói</th>
+              <th>Chi tiết</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL 1: SAFETY CHECKLIST -->
+  <div id="safety-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="safety-modal-title" hidden>
+    <div class="modal modal--safety">
+      <div class="modal__header">
+        <div class="modal__title-row">
+          <span class="modal__shield" aria-hidden="true">
+            <svg class="icon icon--lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </span>
+          <div>
+            <h2 id="safety-modal-title" class="modal__title">Kiểm tra an toàn trước khi dùng PS5</h2>
+            <p class="modal__subtitle">Xác nhận đủ 5 mục bên dưới mỗi phiên để tránh cập nhật firmware ngoài ý muốn hoặc khóa máy.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal__body">
+        <ul id="safety-list" class="checklist">
+          <li>
+            <label class="checklist__item">
+              <input type="checkbox" class="safety-check" data-key="auto_update">
+              <span class="checklist__content">
+                <span class="checklist__label">Đã tắt tự động cập nhật firmware (Auto-Update OFF)</span>
+                <span class="checklist__hint">Settings → System → System Software → tắt cả Download và Install tự động</span>
+              </span>
+            </label>
+          </li>
+          <li>
+            <label class="checklist__item">
+              <input type="checkbox" class="safety-check" data-key="rest_mode">
+              <span class="checklist__content">
+                <span class="checklist__label">Đã tắt Rest Mode trên PS5</span>
+                <span class="checklist__hint">Tránh treo máy / Kernel Panic và cập nhật ngầm khi máy vào chế độ nghỉ</span>
+              </span>
+            </label>
+          </li>
+          <li>
+            <label class="checklist__item">
+              <input type="checkbox" class="safety-check" data-key="block_sony">
+              <span class="checklist__content">
+                <span class="checklist__label">PS5 đã bị chặn internet / chặn tên miền máy chủ Sony</span>
+                <span class="checklist__hint">Dùng DNS chặn máy chủ cập nhật hoặc chặn trên router, chỉ giao tiếp trong LAN</span>
+              </span>
+            </label>
+          </li>
+          <li>
+            <label class="checklist__item">
+              <input type="checkbox" class="safety-check" data-key="no_psn">
+              <span class="checklist__content">
+                <span class="checklist__label">Không đăng nhập tài khoản PSN</span>
+                <span class="checklist__hint">Dùng tài khoản offline cục bộ khi chạy môi trường homebrew / jailbreak</span>
+              </span>
+            </label>
+          </li>
+          <li>
+            <label class="checklist__item">
+              <input type="checkbox" class="safety-check" data-key="exploit_ready">
+              <span class="checklist__content">
+                <span class="checklist__label">PS5 đã chạy exploit (etaHEN) và bật dịch vụ DPI</span>
+                <span class="checklist__hint">Kiểm tra etaHEN Toolbox đã bật Direct PKG Installer (v1 cổng 9090 hoặc v2 cổng 12800)</span>
+              </span>
+            </label>
+          </li>
+        </ul>
+      </div>
+
+      <div class="modal__footer">
+        <span id="safety-progress" class="modal__progress mono">Đã xác nhận 0/5</span>
+        <div class="modal__actions">
+          <button id="btn-safety-close" type="button" class="btn btn--secondary" hidden>Đóng</button>
+          <button id="btn-safety-confirm" type="button" class="btn btn--primary" disabled>Xác nhận đủ 5 mục để tiếp tục</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: CONFIRM ACTION (missing_base / delete / install_all) -->
+  <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" hidden>
+    <div class="modal modal--compact">
+      <div class="modal__header">
+        <h2 id="confirm-modal-title" class="modal__title">Xác nhận thao tác</h2>
+      </div>
+      <div class="modal__body">
+        <p id="confirm-modal-message" class="confirm-message"></p>
+        <p id="confirm-modal-detail" class="confirm-detail" hidden></p>
+      </div>
+      <div class="modal__footer modal__footer--end">
+        <button id="btn-confirm-cancel" type="button" class="btn btn--secondary">Hủy</button>
+        <button id="btn-confirm-ok" type="button" class="btn btn--primary">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="/app.js" defer></script>
 </body>
 </html>
