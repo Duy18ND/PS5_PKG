@@ -1,0 +1,132 @@
+"""Chuột phải file .pkg → Send to → PS5 PKG Hub: đưa file vào thư mục inbox của tool.
+
+Cùng ổ đĩa với inbox → tạo hard link (tức thì, không tốn thêm dung lượng); khác ổ → copy.
+Ghi vào `<tên>.pkg.part` rồi mới đổi tên, nên watcher không đọc file đang chép dở.
+Không bao giờ ghi đè: trùng tên khác nội dung → thêm hậu tố " (2)", " (3)"...
+
+Chạy bằng pythonw (không cửa sổ đen): kết quả hiện bằng hộp thoại Windows.
+    pythonw tools\\send_to_ps5.py <file.pkg> [...]   [--copy] [--config đường_dẫn] [--quiet]
+Mã thoát: 0 = tất cả OK, 1 = có file lỗi, 2 = lỗi cấu hình.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from ps5hub.config import ConfigError, load_config  # noqa: E402
+
+
+def same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _free_target(inbox: Path, name: str, src: Path) -> Path | None:
+    """Return a free target path in inbox, or None if `src` is already there (same file/same size)."""
+    stem, suffix = Path(name).stem, Path(name).suffix
+    candidate = inbox / name
+    n = 2
+    while candidate.exists():
+        if same_file(candidate, src) or candidate.stat().st_size == src.stat().st_size:
+            return None
+        candidate = inbox / f"{stem} ({n}){suffix}"
+        n += 1
+    return candidate
+
+
+def send_file(src: Path, inbox: Path, force_copy: bool = False) -> str:
+    """Put one .pkg into the inbox. Returns a human-readable result; raises ValueError/OSError on failure."""
+    src = Path(src)
+    if not src.is_file():
+        raise ValueError(f"{src.name}: không phải file")
+    if src.suffix.lower() != ".pkg":
+        raise ValueError(f"{src.name}: chỉ nhận file .pkg")
+    inbox.mkdir(parents=True, exist_ok=True)
+    if src.resolve().parent == inbox.resolve():
+        return f"{src.name}: đã nằm trong inbox"
+
+    target = _free_target(inbox, src.name, src)
+    if target is None:
+        return f"{src.name}: đã có trong inbox, bỏ qua"
+    part = target.with_name(target.name + ".part")
+    part.unlink(missing_ok=True)
+
+    method = "copy"
+    if not force_copy:
+        try:
+            os.link(src, part)
+            method = "link"
+        except OSError:
+            pass  # different drive / filesystem without hard links → copy
+    try:
+        if method == "copy":
+            shutil.copyfile(src, part)
+        os.rename(part, target)  # Windows: fails instead of overwriting
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    how = "liên kết (không tốn thêm dung lượng)" if method == "link" else "sao chép"
+    return f"{src.name} → {target.name} ({how})"
+
+
+def app_running(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1.5) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def notify(title: str, text: str, error: bool = False) -> None:
+    """Message box on Windows (pythonw has no console), stdout elsewhere."""
+    if os.name == "nt" and (sys.stdout is None or not sys.stdout.isatty()):
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x10 if error else 0x40)
+    else:
+        print(f"{title}\n{text}", file=sys.stderr if error else sys.stdout)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Đưa file .pkg vào inbox của PS5 PKG Hub")
+    parser.add_argument("files", nargs="+", type=Path)
+    parser.add_argument("--config", type=Path, default=ROOT / "config.toml")
+    parser.add_argument("--copy", action="store_true", help="luôn copy, không tạo hard link")
+    parser.add_argument("--quiet", action="store_true", help="không hiện hộp thoại khi thành công")
+    args = parser.parse_args(argv)
+
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        notify("PS5 PKG Hub", f"Lỗi cấu hình:\n{exc}", error=True)
+        return 2
+
+    lines, failed = [], 0
+    for f in args.files:
+        try:
+            lines.append("✓ " + send_file(f, config.paths.inbox_dir, force_copy=args.copy))
+        except (ValueError, OSError) as exc:
+            failed += 1
+            lines.append(f"✗ {f.name}: {exc}")
+
+    if not app_running(config.ui.port):
+        lines.append("\nTool chưa chạy — file sẽ được xử lý khi bạn mở run.bat.")
+    else:
+        lines.append(f"\nXem danh mục: http://127.0.0.1:{config.ui.port}")
+    if failed or not args.quiet:
+        notify("PS5 PKG Hub — Send to", "\n".join(lines), error=bool(failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
