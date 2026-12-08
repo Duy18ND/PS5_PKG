@@ -1,8 +1,10 @@
 """Chuột phải file .pkg → Send to → PS5 PKG Hub: đưa file vào thư mục inbox của tool.
 
 Cùng ổ đĩa với inbox → tạo hard link (tức thì, không tốn thêm dung lượng); khác ổ → copy.
-Ghi vào `<tên>.pkg.part` rồi mới đổi tên, nên watcher không đọc file đang chép dở.
+Ghi vào `<tên>.pkg.<pid>.part` rồi mới đổi tên, nên watcher không đọc file đang chép dở
+(và 2 lần Send To cùng lúc không đụng file tạm của nhau).
 Không bao giờ ghi đè: trùng tên khác nội dung → thêm hậu tố " (2)", " (3)"...
+Khác ổ → kiểm tra chỗ trống trước khi copy (chừa 512 MiB).
 
 Chạy bằng pythonw (không cửa sổ đen): kết quả hiện bằng hộp thoại Windows.
     pythonw tools\\send_to_ps5.py <file.pkg> [...]   [--copy] [--config đường_dẫn] [--quiet]
@@ -22,6 +24,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from ps5hub.config import ConfigError, load_config  # noqa: E402
+from ps5hub.watcher.inbox import IGNORED_PREFIXES  # noqa: E402
+
+DISK_MARGIN = 512 * 1024 * 1024
+SAMPLE = 1024 * 1024  # bytes compared at the start and the end of two same-size files
 
 
 def same_file(a: Path, b: Path) -> bool:
@@ -31,17 +37,51 @@ def same_file(a: Path, b: Path) -> bool:
         return False
 
 
+def same_content(a: Path, b: Path) -> bool:
+    """Same size and same first/last 1 MiB (pkg header + tail): the same .pkg, without reading 50 GB."""
+    try:
+        size = a.stat().st_size
+        if size != b.stat().st_size:
+            return False
+        with a.open("rb") as fa, b.open("rb") as fb:
+            if fa.read(SAMPLE) != fb.read(SAMPLE):
+                return False
+            if size > SAMPLE:
+                tail = max(0, size - SAMPLE)
+                fa.seek(tail)
+                fb.seek(tail)
+                return fa.read(SAMPLE) == fb.read(SAMPLE)
+            return True
+    except OSError:
+        return False
+
+
+def inbox_name(name: str) -> str:
+    """Drop prefixes the watcher ignores (".x.pkg", "~$x.pkg"), or the file would never show up."""
+    while name.startswith(IGNORED_PREFIXES):
+        name = name[2:] if name.startswith("~$") else name[1:]
+    return name if name.lower().endswith(".pkg") and len(name) > 4 else "game.pkg"
+
+
 def _free_target(inbox: Path, name: str, src: Path) -> Path | None:
-    """Return a free target path in inbox, or None if `src` is already there (same file/same size)."""
+    """Return a free target path in inbox, or None if `src` is already there (same file/same content)."""
     stem, suffix = Path(name).stem, Path(name).suffix
     candidate = inbox / name
     n = 2
     while candidate.exists():
-        if same_file(candidate, src) or candidate.stat().st_size == src.stat().st_size:
+        if same_file(candidate, src) or same_content(candidate, src):
             return None
         candidate = inbox / f"{stem} ({n}){suffix}"
         n += 1
     return candidate
+
+
+def _check_free_space(inbox: Path, size: int) -> None:
+    free = shutil.disk_usage(inbox).free
+    if size + DISK_MARGIN > free:
+        raise ValueError(
+            f"ổ chứa inbox không đủ chỗ: cần {size / 2**30:.1f} GB (+0.5 GB dự phòng), còn trống {free / 2**30:.1f} GB"
+        )
 
 
 def send_file(src: Path, inbox: Path, force_copy: bool = False) -> str:
@@ -55,10 +95,11 @@ def send_file(src: Path, inbox: Path, force_copy: bool = False) -> str:
     if src.resolve().parent == inbox.resolve():
         return f"{src.name}: đã nằm trong inbox"
 
-    target = _free_target(inbox, src.name, src)
+    name = inbox_name(src.name)
+    target = _free_target(inbox, name, src)
     if target is None:
         return f"{src.name}: đã có trong inbox, bỏ qua"
-    part = target.with_name(target.name + ".part")
+    part = inbox / f"{name}.{os.getpid()}.part"  # private to this process: never another copy's file
     part.unlink(missing_ok=True)
 
     method = "copy"
@@ -70,8 +111,19 @@ def send_file(src: Path, inbox: Path, force_copy: bool = False) -> str:
             pass  # different drive / filesystem without hard links → copy
     try:
         if method == "copy":
+            _check_free_space(inbox, src.stat().st_size)
             shutil.copyfile(src, part)
-        os.rename(part, target)  # Windows: fails instead of overwriting
+        for _ in range(100):
+            try:
+                os.rename(part, target)  # Windows: fails instead of overwriting
+                break
+            except FileExistsError:  # another Send To took this name meanwhile
+                target = _free_target(inbox, name, src)
+                if target is None:
+                    part.unlink(missing_ok=True)
+                    return f"{src.name}: đã có trong inbox, bỏ qua"
+        else:
+            raise OSError("không tìm được tên trống trong inbox")
     except BaseException:
         part.unlink(missing_ok=True)
         raise

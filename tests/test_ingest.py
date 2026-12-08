@@ -71,7 +71,7 @@ def test_incomplete_stays_new_then_completes(catalog: Catalog, inbox: Path) -> N
     ing.handle_ready(p)
     pkg = catalog.get_by_path(p)
     assert pkg.status is S.NEW
-    assert "Chưa đọc được" in pkg.error
+    assert "chưa đủ dữ liệu" in pkg.error
     p.write_bytes(data)  # copy finished → watcher reports it again
     ing.handle_ready(p)
     pkg = catalog.get_by_path(p)

@@ -23,7 +23,9 @@ from ps5hub.watcher import InboxWatcher
 
 log = logging.getLogger("ps5hub.services")
 
-PING_CACHE_SECONDS = 3.0
+# Each ping is an empty TCP connection to DPI on the PS5 (CẦN XÁC MINH: how well DPI tolerates them),
+# so keep them rare: the UI polls every 15 s and answers are cached for 10 s.
+PING_CACHE_SECONDS = 10.0
 
 
 @dataclass
@@ -54,13 +56,19 @@ class Services:
     # ------------------------------------------------------------ DPI status
 
     def ping_ps5(self) -> bool | None:
-        """Cached DPI ping (UI polls every few seconds; one ping in flight at a time). None = no DPI client."""
+        """Cached DPI ping (one ping in flight at a time). None = no DPI client.
+
+        While the queue is sending a command no extra connection is opened to DPI (the worker has
+        just pinged it itself): the last known answer is returned instead.
+        """
         if self.dpi is None:
             return None
         with self._ping_lock:
             now = time.monotonic()
             if self._ping_cache and now - self._ping_cache[0] < PING_CACHE_SECONDS:
                 return self._ping_cache[1]
+            if self._queue_sending():
+                return self._ping_cache[1] if self._ping_cache else True
             try:
                 online = bool(self.dpi.ping())
             except Exception:
@@ -68,6 +76,14 @@ class Services:
                 online = False
             self._ping_cache = (time.monotonic(), online)
             return online
+
+    def _queue_sending(self) -> bool:
+        if self.queue is None:
+            return False
+        try:
+            return self.queue.snapshot().current_package_id is not None
+        except Exception:
+            return False
 
     # ------------------------------------------------------------ lifecycle
 

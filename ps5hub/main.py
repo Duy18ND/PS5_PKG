@@ -62,20 +62,37 @@ class _LocalOnlyGuard:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] not in ("http", "websocket"):  # lifespan
             await self.app(scope, receive, send)
             return
-        headers = Headers(scope=scope)
-        host = urlsplit(f"//{headers.get('host', '')}").hostname
-        if not _is_loopback_host(host):
-            await JSONResponse({"detail": "Host không hợp lệ"}, status_code=403)(scope, receive, send)
+        reason = _reject_reason(scope)
+        if reason is not None:
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await JSONResponse({"detail": reason}, status_code=403)(scope, receive, send)
             return
-        origin = headers.get("origin")
-        if scope["method"] not in SAFE_METHODS and origin is not None:
-            if not _is_loopback_host(urlsplit(origin).hostname):
-                await JSONResponse({"detail": "Origin không hợp lệ"}, status_code=403)(scope, receive, send)
-                return
         await self.app(scope, receive, send)
+
+
+def _reject_reason(scope: Scope) -> str | None:
+    headers = Headers(scope=scope)
+    host = urlsplit(f"//{headers.get('host', '')}").hostname
+    if not _is_loopback_host(host):
+        return "Host không hợp lệ"
+    if scope["type"] == "http" and scope["method"] in SAFE_METHODS:
+        return None
+    # State-changing request (or websocket handshake): it must come from this UI itself.
+    # Sec-Fetch-Site is set by the browser and cannot be forged by a page; "same-site" is refused too
+    # (another local port is a different app). Origin/Referer, when present, must be loopback.
+    fetch_site = headers.get("sec-fetch-site")
+    if fetch_site is not None and fetch_site not in ("same-origin", "none"):
+        return "Yêu cầu từ trang khác bị chặn"
+    for name in ("origin", "referer"):
+        value = headers.get(name)
+        if value is not None and not _is_loopback_host(urlsplit(value).hostname):
+            return "Origin không hợp lệ"
+    return None
 
 
 def create_ui_app(config: Config, services: Services | None = None) -> FastAPI:
@@ -165,20 +182,26 @@ async def serve(config: Config, pkg_host: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="ps5hub", description="PS5 PKG Hub")
-    parser.add_argument("--config", type=Path, default=None, help="đường dẫn config.toml")
-    args = parser.parse_args(argv)
-
-    # Windows consoles/redirects default to cp1252/cp437, which garbles Vietnamese messages.
+    # Windows consoles/redirects default to cp1252/cp437, which garbles Vietnamese messages
+    # (even --help: reconfigure before argparse prints anything).
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+
+    parser = argparse.ArgumentParser(prog="ps5hub", description="PS5 PKG Hub")
+    parser.add_argument("--config", type=Path, default=None, help="đường dẫn config.toml")
+    parser.add_argument("--check-config", action="store_true", help="chỉ kiểm tra config rồi thoát (run.bat dùng)")
+    args = parser.parse_args(argv)
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         config = load_config(args.config)
     except ConfigError as exc:
         print(f"Lỗi cấu hình: {exc}", file=sys.stderr)
         sys.exit(2)
+    if args.check_config:
+        print(f"Config hợp lệ — giao diện: http://127.0.0.1:{config.ui.port}")
+        return
     try:
         pkg_host = config.pkg_server_host()
     except (ValueError, OSError) as exc:  # no LAN route to the PS5

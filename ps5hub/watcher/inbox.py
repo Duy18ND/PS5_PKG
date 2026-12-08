@@ -37,6 +37,11 @@ class _Pending:
     since: float
 
 
+def _key(path: Path) -> str:
+    """Windows file names are case-insensitive: game.pkg → Game.pkg is a rename, not delete + add."""
+    return os.path.normcase(str(path))
+
+
 def is_candidate(path: Path) -> bool:
     """A `*.pkg` file (any case) that is not hidden/temporary. `.part`/`.tmp` etc. never match."""
     name = path.name
@@ -98,8 +103,10 @@ class InboxWatcher:
         self.poll_interval = poll_interval
         self._clock = clock
         self._lock_check = lock_check
-        self._pending: dict[Path, _Pending] = {}
-        self._done: dict[Path, _Signature] = {}
+        # keyed by _key(path); _paths keeps the spelling last seen on disk
+        self._pending: dict[str, _Pending] = {}
+        self._done: dict[str, _Signature] = {}
+        self._paths: dict[str, Path] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -130,8 +137,8 @@ class InboxWatcher:
 
     # ------------------------------------------------------------ scanning
 
-    def _list(self) -> dict[Path, _Signature]:
-        found: dict[Path, _Signature] = {}
+    def _list(self) -> dict[str, tuple[Path, _Signature]]:
+        found: dict[str, tuple[Path, _Signature]] = {}
         try:
             entries = list(os.scandir(self.inbox_dir))
         except FileNotFoundError:
@@ -146,33 +153,35 @@ class InboxWatcher:
                 st = entry.stat()
             except OSError:
                 continue
-            found[path] = _Signature(st.st_size, st.st_mtime_ns)
+            found[_key(path)] = (path, _Signature(st.st_size, st.st_mtime_ns))
         return found
 
     def scan_once(self) -> None:
         now = self._clock()
         current = self._list()
 
-        for path in [p for p in (*self._done, *self._pending) if p not in current]:
-            was_reported = path in self._done
-            self._done.pop(path, None)
-            self._pending.pop(path, None)
+        for key in [k for k in dict.fromkeys((*self._done, *self._pending)) if k not in current]:
+            was_reported = key in self._done
+            self._done.pop(key, None)
+            self._pending.pop(key, None)
+            path = self._paths.pop(key)
             if was_reported and self.on_removed is not None:
                 self._call(self.on_removed, path)
 
-        for path, sig in current.items():
-            if self._done.get(path) == sig:
+        for key, (path, sig) in current.items():
+            self._paths[key] = path
+            if self._done.get(key) == sig:
                 continue
-            pending = self._pending.get(path)
+            pending = self._pending.get(key)
             if pending is None or pending.sig != sig:
-                self._pending[path] = _Pending(sig, now)
+                self._pending[key] = _Pending(sig, now)
                 continue
             if now - pending.since < self.stable_seconds:
                 continue
             if self._lock_check(path):
                 continue  # still open by the copier — try again next poll
-            del self._pending[path]
-            self._done[path] = sig
+            del self._pending[key]
+            self._done[key] = sig
             self._call(self.on_ready, path)
 
     def _call(self, fn: Callable[[Path], None], path: Path) -> None:

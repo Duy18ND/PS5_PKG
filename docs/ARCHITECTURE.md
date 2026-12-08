@@ -44,8 +44,9 @@ không có docs/openapi/health (đã có test kiểm tra).
 
 UI/API còn có **guard Host/Origin** (`main.create_ui_app`):
 - `Host` phải là loopback → chặn DNS-rebinding.
-- Request ghi (POST/PUT/DELETE…) có header `Origin` không phải loopback → 403 → chặn trang web khác
-  trong cùng trình duyệt gửi lệnh cài (CSRF).
+- Request ghi (POST/PUT/DELETE…) và handshake websocket → 403 nếu `Sec-Fetch-Site` khác
+  `same-origin`/`none`, hoặc `Origin`/`Referer` (khi có) không phải loopback → chặn trang web khác
+  trong cùng trình duyệt gửi lệnh cài (CSRF). Pkg server không bao giờ nhận websocket.
 
 ## 2. Cấu trúc thư mục
 
@@ -148,7 +149,9 @@ class DpiClient(ABC):
         # raise DpiUnavailable(sent=bool) | DpiProtocolError | DpiNotConfigured
 create_dpi_client(config) -> DpiV1Client | DpiV2Client
 ```
-- Client **đồng bộ**, chỉ worker của hàng đợi gọi `submit_install` (API chỉ gọi `ping`, có cache 3 s).
+- Client **đồng bộ**, chỉ worker của hàng đợi gọi `submit_install` (API chỉ gọi `ping`, có cache 10 s; không ping khi đang gửi lệnh).
+- DPI v1: `timeout` là **tổng** thời hạn chờ trả lời (không phải mỗi lần `recv`).
+- Khoảng nghỉ `min_gap_seconds` tính từ lúc lệnh trước **trả lời xong**.
 - `DpiUnavailable.sent`: `False` = lỗi trước khi lệnh rời PC (kết nối bị từ chối) → được thử lại 1 lần;
   `True` = lệnh có thể đã tới PS5 (timeout chờ trả lời…) → **không bao giờ** tự gửi lại (tránh cài 2 lần).
 - **v1** (`dpi/v1.py`): TCP 9090, gửi `{"type":"direct","url":...}`, đọc tới khi đủ 1 object JSON /
@@ -164,7 +167,7 @@ InstallQueue(catalog, dpi, url_for_token, min_gap_seconds, retry_delay_seconds=3
   start() / stop()
   enqueue(package_id, confirm_missing_base=False)   # raise MissingBase | InvalidTransition | PackageNotFound
   enqueue_title(title_id) -> list[int]              # mọi gói PARSED/FAILED của game, tự xác nhận thiếu base
-  cancel(package_id)                                # 409 nếu đang SENDING
+  cancel(package_id)                                # chỉ gói QUEUED; 409 nếu đang SENDING / trạng thái khác
   pause(reason=None) / resume()
   snapshot() -> QueueSnapshot(running, paused, pause_reason, current_package_id, pending_package_ids)
 ```
@@ -215,7 +218,9 @@ Ingestor(catalog, queue=None, auto_install=False)
   (bỏ `.part/.crdownload/.tmp`, `~$*`, file ẩn).
 - "Sẵn sàng" = size + mtime không đổi `stable_seconds` **và** `CreateFileW(share=0)` thành công
   (không tiến trình nào còn mở file — Explorer có thể cấp đủ kích thước ngay khi bắt đầu chép).
-- Ingestor: `PkgIncompleteError` → giữ NEW + lỗi "Chưa đọc được" (đọc lại khi file đổi);
+- Khóa theo `normcase(path)`: đổi tên hoa/thường trên Windows không bị coi là xóa + thêm.
+- Ingestor: `PkgIncompleteError` → giữ NEW + lỗi "File chưa đủ dữ liệu" (UI: badge "Thiếu dữ liệu";
+  đọc lại khi file đổi hoặc bấm Đọc lại) — xem D16;
   lỗi khác / trùng → INVALID + lỗi; PARSED + `auto_install` → `queue.enqueue` (MissingBase → giữ PARSED).
 - File bị xóa: gói NEW/PARSED/INVALID/FAILED → xóa khỏi danh mục; QUEUED/SENDING/SENT/VERIFIED →
   giữ lại làm lịch sử, ghi lỗi "File đã bị xóa".
@@ -224,7 +229,9 @@ Ingestor(catalog, queue=None, auto_install=False)
 `build_services(config, pkg_host)` tạo Catalog, DPI client + InstallQueue (nếu T4 có — chưa có thì
 `queue=None`, `unavailable_reason` giải thích, API cài trả 503), Ingestor, Watcher.
 `Services.resolve_token` cho pkg server — **chỉ phục vụ** gói ở `SERVABLE_STATUSES` (không bao giờ
-NEW/INVALID). `Services.ping_ps5()` cache 3 giây, 1 ping tại một thời điểm.
+NEW/INVALID). `Services.ping_ps5()` cache 10 giây, 1 ping tại một thời điểm, không ping khi hàng đợi
+đang gửi lệnh; UI hỏi trạng thái PS5 mỗi 15 giây. Pkg server tra token + `stat` trong thread
+(không chặn event loop chung của 2 server).
 
 ### 5.8 API (T5 ✔) — `ps5hub/api/routes.py`, chỉ trên UI server loopback
 Lỗi: `{"detail": "...", "code": "..."}`, code ∈ not_found · invalid_state · missing_base ·
@@ -244,7 +251,7 @@ dpi_unavailable · file_missing · bad_name · exists · too_large · incomplete
 | GET | `/api/queue` | `available, running, paused, pause_reason, current, pending` |
 | POST | `/api/queue/pause` · `/api/queue/resume` | |
 | GET | `/api/logs?limit=200` | mới nhất trước |
-| POST | `/api/upload?name=<file>.pkg` | **body thô** (`fetch(url, {method:"POST", body:file})`), không multipart; ghi `.part` rồi đổi tên; 409 exists, 507 too_large |
+| POST | `/api/upload?name=<file>.pkg` | **body thô** (`fetch(url, {method:"POST", body:file})`), không multipart; ghi `.part` rồi đổi tên; 409 exists, 507 too_large (tính cả dung lượng các upload đang chạy) / disk_full (kiểm tra lại mỗi 128 MB khi ghi); UI tải lần lượt từng file |
 | GET | `/icons/{id}.png` | icon đã cache |
 
 Gói JSON: `id, file_name, path, file_exists, file_size, status, pkg_kind, title, title_id,
@@ -277,11 +284,12 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 
 | Luật | Thực thi ở đâu |
 | :--- | :--- |
-| Không ra internet | Không có HTTP client tới host ngoài; `tests/test_safety_no_internet.py` quét mọi URL/domain Sony trong `ps5hub/` |
-| Chỉ LAN | `config.py` kiểm tra IP; `netutil.resolve_lan_ip` chỉ nhận đích LAN |
+| Không ra internet | Không có HTTP client tới host ngoài; `tests/test_safety_no_internet.py` quét mọi URL/domain Sony trong `ps5hub/`, `tools/`, `run.bat` |
+| Chỉ LAN | `config.py` kiểm tra + chuẩn hóa IP; `netutil.resolve_lan_ip` chỉ nhận đích LAN |
 | UI không lộ ra LAN | `ui.host` bắt buộc loopback + guard Host/Origin |
 | Pkg server tối thiểu | Chỉ `/pkg/{token}`, whitelist IP, token ngẫu nhiên (test: không có route quản lý) |
-| 1 lệnh cài mỗi lần | 1 worker thread + bất biến "tối đa 1 SENDING" (test ở T4) |
+| 1 lệnh cài mỗi lần | 1 worker thread + bất biến "tối đa 1 SENDING" (test ở T4); nghỉ `min_gap_seconds` sau khi lệnh trước trả lời |
+| Không làm phiền DPI | Ping thưa (cache 10 s, UI 15 s), không ping khi đang gửi lệnh |
 | Không ghi/xóa trên PS5 | Không có client FTP ghi trong v1; Phase 2 FTP chỉ đọc |
 
 ## 9. Quyết định & lệch so với kế hoạch gốc
@@ -303,6 +311,8 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 | D13 | Ping DPI = TCP connect, không gọi HTTP/gửi JSON | Không giả định endpoint `/ping`; không gửi lệnh khi chỉ kiểm tra |
 | D14 | Thêm chuyển `QUEUED → FAILED` | Gói hỏng trước khi gửi (file bị xóa) |
 | D15 | Không tự gửi lại khi lệnh có thể đã tới PS5 | Tránh cài 2 lần một gói |
+| D16 | File ngắn hơn header (`PkgIncompleteError`) giữ NEW, không chuyển INVALID (T8b, COR-04) | `package_size` @0x430 chưa xác minh; NEW không bao giờ được phục vụ; UI báo "Thiếu dữ liệu" |
+| D17 | Send To so trùng bằng kích thước + 1 MiB đầu/cuối, file tạm riêng theo PID (T8b, COR-01) | Không đọc lại 50 GB; 2 lần Send To không đụng nhau |
 
 ## 10. Câu hỏi mở
 

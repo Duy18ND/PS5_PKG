@@ -8,7 +8,7 @@
   "use strict";
 
   const SAFETY_STORAGE_KEY = "ps5hub_safety_checked_v1";
-  const STATUS_POLL_MS = 5000;
+  const STATUS_POLL_MS = 15000; // each status poll may open an empty TCP connection to DPI on the PS5
   const DATA_POLL_MS = 4000;
   const FAST_POLL_MS = 2000;
   const SAFE_ICON_RE = /^\/icons\/\d+\.png$/;
@@ -592,9 +592,14 @@
   function buildPackageRow(pkg, opts) {
     const isDuplicate =
       pkg.status === "invalid" && typeof pkg.error === "string" && pkg.error.toLowerCase().includes("trùng");
+    // NEW + error = the watcher already saw a stable, closed file that is still shorter than its header
+    // says (copy/download cut short) — not "still reading".
+    const isIncomplete = pkg.status === "new" && Boolean(pkg.error);
     const statusInfo = isDuplicate
       ? { label: "Gói trùng", cls: "badge--warn" }
-      : STATUS_META[pkg.status] || { label: pkg.status || "?", cls: "badge--neutral" };
+      : isIncomplete
+        ? { label: "Thiếu dữ liệu", cls: "badge--warn" }
+        : STATUS_META[pkg.status] || { label: pkg.status || "?", cls: "badge--neutral" };
     const kindLabel = KIND_LABELS[pkg.pkg_kind] || KIND_LABELS.unknown;
     const kindCls =
       pkg.pkg_kind === "base"
@@ -1266,6 +1271,21 @@
             },
           })
         );
+      } else if (item.status === "waiting") {
+        metaParts.push(el("span", { className: "badge badge--neutral", text: "Chờ tới lượt" }));
+        metaParts.push(
+          el("button", {
+            className: "btn btn--danger-ghost btn--xs",
+            type: "button",
+            text: "Hủy",
+            onClick: function () {
+              item.status = "aborted";
+              item.message = "Đã hủy tải lên";
+              item.file = null;
+              renderUploads();
+            },
+          })
+        );
       } else if (item.status === "done") {
         metaParts.push(el("span", { className: "badge badge--ok", text: "Đã nhận — đang chờ đọc metadata" }));
         metaParts.push(
@@ -1320,86 +1340,112 @@
         showToast("Bỏ qua “" + file.name + "”: chỉ nhận file .pkg", "warn");
         return;
       }
-
-      const item = {
+      state.uploads.unshift({
         id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8),
         name: file.name,
+        file: file,
         loaded: 0,
         total: file.size,
         speedBps: 0,
-        status: "uploading",
+        status: "waiting",
         message: "",
         xhr: null,
-      };
-      state.uploads.unshift(item);
-      renderUploads();
-
-      const xhr = new XMLHttpRequest();
-      item.xhr = xhr;
-      let lastTime = Date.now();
-      let lastLoaded = 0;
-
-      xhr.open("POST", "/api/upload?name=" + encodeURIComponent(file.name), true);
-      xhr.setRequestHeader("Content-Type", "application/octet-stream");
-
-      xhr.upload.onprogress = function (ev) {
-        if (ev.lengthComputable) {
-          item.loaded = ev.loaded;
-          item.total = ev.total;
-          const now = Date.now();
-          const dt = (now - lastTime) / 1000;
-          if (dt >= 0.35) {
-            item.speedBps = Math.max(0, (ev.loaded - lastLoaded) / dt);
-            lastTime = now;
-            lastLoaded = ev.loaded;
-          }
-          renderUploads();
-        }
-      };
-
-      xhr.onload = function () {
-        item.xhr = null;
-        if (xhr.status >= 200 && xhr.status < 300) {
-          item.loaded = item.total;
-          item.status = "done";
-          showToast("Đã tải lên: " + file.name, "ok");
-          refreshGamesAndQueue();
-          // Follow-up refreshes while watcher finishes stability check
-          window.setTimeout(refreshGamesAndQueue, 2500);
-          window.setTimeout(refreshGamesAndQueue, 6500);
-        } else {
-          item.status = "error";
-          let detail = "Lỗi HTTP " + xhr.status;
-          try {
-            const parsed = JSON.parse(xhr.responseText);
-            if (parsed && parsed.detail) detail = parsed.detail;
-          } catch (_) {
-            // keep default error text
-          }
-          item.message = detail;
-          showToast("Upload lỗi (" + file.name + "): " + detail, "danger");
-        }
-        renderUploads();
-      };
-
-      xhr.onerror = function () {
-        item.xhr = null;
-        item.status = "error";
-        item.message = "Mất kết nối tới server cục bộ";
-        showToast("Upload thất bại: " + file.name, "danger");
-        renderUploads();
-      };
-
-      xhr.onabort = function () {
-        item.xhr = null;
-        item.status = "aborted";
-        item.message = "Đã hủy tải lên";
-        showToast("Đã hủy tải lên: " + file.name, "warn");
-        renderUploads();
-      };
-
-      xhr.send(file);
+      });
     });
+    renderUploads();
+    pumpUploads();
+  }
+
+  // One upload at a time: several 50 GB+ files written in parallel fight for the disk and could
+  // all pass the server's free-space check before any of them fills it.
+  function pumpUploads() {
+    if (state.uploads.some(function (u) { return u.status === "uploading"; })) return;
+    for (let i = state.uploads.length - 1; i >= 0; i--) {
+      // list is newest-first → walk from the end to start the oldest waiting file
+      if (state.uploads[i].status === "waiting") {
+        uploadOne(state.uploads[i]);
+        return;
+      }
+    }
+  }
+
+  function finishUpload(item) {
+    item.xhr = null;
+    item.file = null;
+    renderUploads();
+    pumpUploads();
+  }
+
+  function uploadOne(item) {
+    const file = item.file;
+    item.status = "uploading";
+    renderUploads();
+
+    const xhr = new XMLHttpRequest();
+    item.xhr = xhr;
+    let lastTime = Date.now();
+    let lastLoaded = 0;
+
+    xhr.open("POST", "/api/upload?name=" + encodeURIComponent(file.name), true);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+
+    xhr.upload.onprogress = function (ev) {
+      if (ev.lengthComputable) {
+        item.loaded = ev.loaded;
+        item.total = ev.total;
+        const now = Date.now();
+        const dt = (now - lastTime) / 1000;
+        if (dt >= 0.35) {
+          item.speedBps = Math.max(0, (ev.loaded - lastLoaded) / dt);
+          lastTime = now;
+          lastLoaded = ev.loaded;
+        }
+        renderUploads();
+      }
+    };
+
+    xhr.onload = function () {
+      item.xhr = null;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        item.loaded = item.total;
+        item.status = "done";
+        showToast("Đã tải lên: " + file.name, "ok");
+        refreshGamesAndQueue();
+        // Follow-up refreshes while watcher finishes stability check
+        window.setTimeout(refreshGamesAndQueue, 2500);
+        window.setTimeout(refreshGamesAndQueue, 6500);
+      } else {
+        item.status = "error";
+        let detail = "Lỗi HTTP " + xhr.status;
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (parsed && parsed.detail) detail = parsed.detail;
+        } catch (_) {
+          // keep default error text
+        }
+        item.message = detail;
+        showToast("Upload lỗi (" + file.name + "): " + detail, "danger");
+      }
+      finishUpload(item);
+    };
+
+    xhr.onerror = function () {
+      item.xhr = null;
+      item.status = "error";
+      item.message = "Mất kết nối tới server cục bộ";
+      showToast("Upload thất bại: " + file.name, "danger");
+      finishUpload(item);
+    };
+
+    xhr.onabort = function () {
+      item.xhr = null;
+      item.status = "aborted";
+      item.message = "Đã hủy tải lên";
+      showToast("Đã hủy tải lên: " + file.name, "warn");
+      finishUpload(item);
+    };
+
+    xhr.send(file);
   }
 
   function initUploadZone() {

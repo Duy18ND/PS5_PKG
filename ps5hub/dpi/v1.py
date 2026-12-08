@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import socket
+import time
 from typing import ClassVar
 
 from ps5hub.dpi.base import DpiClient, DpiProtocolError, DpiUnavailable
@@ -60,11 +61,20 @@ class DpiV1Client(DpiClient):
         return SubmitResult(accepted=False, message=f"DPI v1 từ chối (res={res})", raw=text)
 
     def _read_reply(self, sock: socket.socket) -> bytes:
-        """Read until a complete JSON object arrived, the peer closed, or timeout."""
+        """Read until a complete JSON object arrived, the peer closed, or timeout.
+
+        `self.timeout` is a TOTAL deadline for the whole reply, not per recv(): a peer trickling a few
+        bytes at a time must not keep the queue's only worker busy forever.
+        """
         buf = b""
         decoder = json.JSONDecoder()
+        deadline = time.monotonic() + self.timeout
         while len(buf) < MAX_REPLY:
             try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                sock.settimeout(remaining)
                 chunk = sock.recv(4096)
             except TimeoutError as exc:
                 if buf:

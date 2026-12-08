@@ -42,7 +42,12 @@ class Ingestor:
         try:
             info = parse_pkg(path)
         except PkgIncompleteError as exc:
-            self.catalog.set_error(pkg.id, f"Chưa đọc được: {exc}")
+            # The watcher only reports files that are stable AND no longer open, so this is usually a
+            # copy/download cut short. Stay NEW (not INVALID): package_size at 0x430 is still CẦN XÁC MINH,
+            # and NEW is never servable. A complete copy (file changes) or "Đọc lại" parses it again.
+            self.catalog.set_error(
+                pkg.id, f"File chưa đủ dữ liệu (chép/tải bị đứt?) — chép lại file đầy đủ hoặc bấm Đọc lại. {exc}"
+            )
             log.info("%s: %s", path.name, exc)
             return
         except PkgParseError as exc:
@@ -56,7 +61,7 @@ class Ingestor:
         except DuplicatePackage as exc:
             other = self.catalog.get(exc.existing_id)
             where = f" ({other.path.name})" if other else ""
-            msg = f"Trùng với gói #{exc.existing_id}{where}: cùng {info.content_id} v{info.app_ver}"
+            msg = f"Trùng với gói #{exc.existing_id}{where}: cùng {info.content_id or info.title_id} v{info.app_ver}"
             self.catalog.set_status(pkg.id, PackageStatus.INVALID, msg)
             self.catalog.log(pkg.id, "parse", "duplicate", msg)
             log.warning("%s: %s", path.name, msg)

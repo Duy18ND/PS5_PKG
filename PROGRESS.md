@@ -11,7 +11,25 @@
 | T6 Web UI | ✅ Xong (2026-12-08; viết trong phiên bị dừng, review + kiểm tra bởi Claude Sonnet 5.5) | 5 test; đã chụp màn hình desktop + mobile |
 | T7 Send To | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 10 test mới; đã thử cài/gỡ shortcut thật |
 | T8 Review chéo | ✅ Xong (2026-12-08, Gemini) | Báo cáo `docs/REVIEW.md`: 1 nghiêm trọng, 11 trung bình, 7 nhỏ; không sửa code |
+| T8b Sửa theo review | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 18/19 mục đã sửa (MIN-07 chờ T9); 354 test pass |
 | T9 Test PS5 thật | ⬜ | |
+
+---
+
+## T8b — Sửa theo docs/REVIEW.md
+
+**Đã làm** (chi tiết từng mục: [docs/REVIEW.md §4](docs/REVIEW.md)):
+- An toàn PS5: khoảng nghỉ giữa 2 lệnh tính từ lúc PS5 trả lời xong; DPI v1 có tổng thời hạn chờ;
+  ping thưa hơn (UI 15 s, cache 10 s) và không ping khi đang gửi lệnh; chuẩn hóa IP/IPv6.
+- Bảo mật: tên icon an toàn ở `inspect_pkg --icon-out`; upload kiểm tra chỗ trống liên tục + tính các
+  upload song song, UI tải lần lượt; guard CSRF dùng `Sec-Fetch-Site`/`Referer`, chặn websocket lạ.
+- Đúng đắn: enqueue/cancel không còn race, không hủy được gói FAILED; watcher không phân biệt
+  hoa/thường; file thiếu dữ liệu hiện "Thiếu dữ liệu"; pkg server không chặn event loop;
+  Send To dùng file tạm riêng, so trùng theo nội dung, kiểm tra chỗ trống; `run.bat` dừng khi config lỗi.
+- Test: `tests/test_review_fixes.py` (43 test mới). Chạy thử đầu-cuối với DPI v1 giả lập + chụp UI.
+
+**Còn lại**: thanh tiến trình khi Send To copy file lớn khác ổ; DPI v2 chưa có tổng thời hạn chờ
+(chờ T0); các điểm CẦN XÁC MINH ở T9.
 
 ---
 

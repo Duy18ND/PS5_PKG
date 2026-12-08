@@ -14,12 +14,34 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ps5hub.pkg import PkgIncompleteError, PkgParseError, debug_dump, parse_pkg, sha256_file  # noqa: E402
+
+_UNSAFE_NAME_CHARS = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def icon_file_name(*candidates: str | None) -> str:
+    """Safe icon file name from metadata read out of the .pkg (untrusted: may contain "../", backslashes, ":")."""
+    for value in candidates:
+        cleaned = _UNSAFE_NAME_CHARS.sub("_", value or "").strip("._")[:64]
+        if cleaned:
+            return cleaned + ".png"
+    return "icon.png"
+
+
+def save_icon(icon_out: Path, name: str, data: bytes) -> Path:
+    icon_out.mkdir(parents=True, exist_ok=True)
+    root = icon_out.resolve()
+    icon_path = (root / name).resolve()
+    if icon_path.parent != root:  # defence in depth: never write outside --icon-out
+        raise ValueError(f"Tên icon không hợp lệ: {name!r}")
+    icon_path.write_bytes(data)
+    return icon_path
 
 
 def inspect(path: Path, icon_out: Path | None, with_sha: bool, raw: bool) -> tuple[dict[str, object], bool]:
@@ -50,10 +72,8 @@ def inspect(path: Path, icon_out: Path | None, with_sha: bool, raw: bool) -> tup
             icon_bytes=len(info.icon_png) if info.icon_png else 0,
         )
         if icon_out and info.icon_png:
-            icon_out.mkdir(parents=True, exist_ok=True)
-            icon_path = icon_out / f"{info.content_id or info.title_id}.png"
-            icon_path.write_bytes(info.icon_png)
-            result["icon_saved"] = str(icon_path)
+            name = icon_file_name(info.content_id, info.title_id, path.stem)
+            result["icon_saved"] = str(save_icon(icon_out, name, info.icon_png))
     if with_sha and path.is_file():
         result["sha256"] = sha256_file(path)
     if raw:

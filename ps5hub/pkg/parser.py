@@ -31,6 +31,7 @@ Nothing here decrypts anything. Never reads more than the regions above: safe on
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -253,9 +254,9 @@ def _build_info(header: _Header, sfo: dict[str, str | int], icon_png: bytes | No
         value = sfo.get(key)
         if not isinstance(value, str):
             return None
-        return value.strip() or None
+        return _clean(value) or None
 
-    content_id = header.content_id or text("CONTENT_ID") or ""
+    content_id = _clean(header.content_id) or text("CONTENT_ID") or ""
     title_id = text("TITLE_ID") or _title_id_from_content_id(content_id)
     if not title_id:
         raise PkgParseError("Không xác định được Title ID (thiếu TITLE_ID và CONTENT_ID)")
@@ -275,6 +276,14 @@ def _build_info(header: _Header, sfo: dict[str, str | int], icon_png: bytes | No
         declared_size=header.declared_size,
         icon_png=icon_png,
     )
+
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _clean(value: str) -> str:
+    """Metadata comes from an untrusted file: control chars (CR/LF...) would forge log lines."""
+    return _CONTROL_CHARS.sub(" ", value).strip()
 
 
 def _title_id_from_content_id(content_id: str) -> str | None:

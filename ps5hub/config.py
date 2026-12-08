@@ -66,12 +66,11 @@ class PkgServerConfig:
     allowed_ips: tuple[str, ...]  # always contains ps5.ip; 127.0.0.1 is implicit (see is_allowed)
 
     def is_allowed(self, client_ip: str) -> bool:
-        if client_ip in self.allowed_ips:
-            return True
         try:
-            return ipaddress.ip_address(client_ip).is_loopback
+            addr = ipaddress.ip_address(client_ip)
         except ValueError:
             return False
+        return _canonical_ip(client_ip) in self.allowed_ips or addr.is_loopback
 
 
 @dataclass(frozen=True)
@@ -140,11 +139,17 @@ def load_config(path: Path | None = None) -> Config:
     return parse_config(raw, base_dir=path.resolve().parent)
 
 
+def _canonical_ip(value: str) -> str:
+    """One spelling per address ("fd00::0001" → "fd00::1"), so whitelist lookups compare equal."""
+    return str(ipaddress.ip_address(value.strip()))
+
+
 def parse_config(raw: dict[str, Any], base_dir: Path) -> Config:
     ps5_raw = _section(raw, "ps5")
     ps5_ip = _str(ps5_raw, "ps5.ip", required=True)
     if not is_lan_address(ps5_ip):
         raise ConfigError(f"ps5.ip = {ps5_ip!r} phải là IP LAN (vd 192.168.x.x) — không dùng IP public.")
+    ps5_ip = _canonical_ip(ps5_ip)
     dpi_mode = _str(ps5_raw, "ps5.dpi_mode", default="v2")
     if dpi_mode not in DPI_MODES:
         raise ConfigError(f"ps5.dpi_mode = {dpi_mode!r} không hợp lệ, chỉ nhận {DPI_MODES}.")
@@ -179,7 +184,9 @@ def parse_config(raw: dict[str, Any], base_dir: Path) -> Config:
     for ip in allowed:
         if not is_lan_address(ip):
             raise ConfigError(f"pkg_server.allowed_ips chứa {ip!r} không phải IP LAN.")
-    allowed_ips = tuple(dict.fromkeys([ps5_ip, *allowed]))
+    if bind_host != "auto":
+        bind_host = _canonical_ip(bind_host)
+    allowed_ips = tuple(dict.fromkeys([ps5_ip, *(_canonical_ip(ip) for ip in allowed)]))
     pkg_server = PkgServerConfig(
         bind_host=bind_host,
         port=_port(pkg_raw, "pkg_server.port", 8800),

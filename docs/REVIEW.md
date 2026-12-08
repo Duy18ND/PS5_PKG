@@ -205,3 +205,32 @@
 2. **Ưu tiên 2 (An toàn PS5 & Đúng đắn cốt lõi):** `[SAFE-01]` (`core.py`), `[SAFE-02]` (`dpi/v1.py`), `[COR-02]` (`core.py`), `[COR-01]` (`tools/send_to_ps5.py`), `[COR-05]` (`pkg_server.py`).
 3. **Ưu tiên 3 (Edge case Windows & ổn định):** `[SAFE-03]`, `[SAFE-04]`, `[COR-03]`, `[COR-04]`, và các mục `[MIN-01]` → `[MIN-06]`.
 4. Sau khi sửa xong: bổ sung unit test cho từng lỗi đã sửa và chạy lại toàn bộ `pytest` + `tests/test_safety_no_internet.py`.
+
+---
+
+## 4. Kết quả xử lý (T8b — Claude Sonnet 5.5, 2026-12-08)
+
+Test hồi quy cho từng mục: `tests/test_review_fixes.py` (43 test). Toàn bộ: **354 test pass**.
+Đã chạy thử đầu-cuối (upload → đọc → cài qua DPI v1 giả lập → tải pkg) và chụp màn hình UI.
+
+| Mục | Kết quả | Cách sửa |
+| :-- | :-- | :-- |
+| SEC-01 | ✅ Đã sửa | `icon_file_name` chỉ giữ `[A-Za-z0-9._-]`; `save_icon` kiểm tra file nằm đúng trong `--icon-out`. Mức thực tế: trung bình (tool CLI người dùng tự chạy, chỉ ghi PNG). |
+| SAFE-01 | ✅ Đã sửa | `_last_submit` gán trong `finally` **sau** `submit_install`. |
+| SAFE-02 | ✅ Đã sửa | `_read_reply` có tổng deadline, `settimeout(remaining)` trước mỗi `recv`. DPI v2 (`http.client`) vẫn là timeout theo từng thao tác — chấp nhận (v2 chưa dùng tới khi chưa có T0). |
+| SAFE-03 | ✅ Đã sửa | UI poll trạng thái 15 s; cache ping 10 s; không ping khi hàng đợi đang gửi lệnh. Hành vi DPI với kết nối rỗng vẫn cần xác minh ở T9. |
+| SAFE-04 | ✅ Đã sửa | Chuẩn hóa `ps5.ip`, `bind_host`, `allowed_ips`, IP client; URL IPv6 có `[...]`. |
+| SEC-02 | ✅ Đã sửa | Trừ dung lượng các upload đang chạy khi kiểm tra ban đầu; kiểm tra lại mỗi 128 MB (cả khi không có Content-Length) → 507 `disk_full`; UI tải lần lượt từng file. |
+| SEC-03 | ✅ Đã sửa | Guard chặn `Sec-Fetch-Site` khác `same-origin`/`none`, và `Origin`/`Referer` không phải loopback (cả `Origin: null`). Không ép Content-Type: `Sec-Fetch-Site` + `Origin` đã chặn request "simple" từ trang khác. |
+| COR-01 | ✅ Đã sửa (1–4) | File tạm `<tên>.<pid>.part`; so trùng bằng size + 1 MiB đầu/cuối; kiểm tra chỗ trống trước khi copy; bỏ tiền tố `.`/`~$`; nếu tên bị chiếm giữa chừng thì chọn tên khác. **Chưa làm**: thanh tiến trình khi copy (pythonw không có cửa sổ). |
+| COR-02 | ✅ Đã sửa | `enqueue` kiểm tra + đổi trạng thái + thêm vào hàng trong cùng khóa; `cancel` chỉ nhận gói QUEUED (gói FAILED giữ nguyên lỗi). |
+| COR-03 | ✅ Đã sửa | Watcher dùng khóa `normcase(path)`. |
+| COR-04 | ✅ Đã sửa (theo hướng khác) | Vẫn giữ NEW (không INVALID — `package_size` @0x430 chưa xác minh, xem D16); thông báo rõ "File chưa đủ dữ liệu…", UI hiện badge "Thiếu dữ liệu" và có nút Đọc lại. |
+| COR-05 | ✅ Đã sửa | Tra token + `stat` chạy bằng `anyio.to_thread`; dùng `S_ISREG` thay `is_file()`. |
+| MIN-01 | ✅ Đã sửa | `content_id` rỗng → so trùng theo `(title_id, pkg_kind, app_ver)`. |
+| MIN-02 | ✅ Đã sửa | Nếu thread còn đang đọc, chờ (tối đa 5 s, có shield) rồi mới `close()` generator. |
+| MIN-03 | ✅ Đã sửa | UI guard kiểm tra cả websocket (đóng mã 1008); pkg server luôn từ chối websocket. |
+| MIN-04 | ✅ Đã sửa | Test an toàn quét thêm `tools/`, `run.bat`, `config.example.toml`, đuôi `.ps1/.bat/.cmd`. |
+| MIN-05 | ✅ Đã sửa | Parser thay ký tự điều khiển trong metadata bằng khoảng trắng. |
+| MIN-06 | ✅ Đã sửa | `run.bat` chạy `python -m ps5hub --check-config` trước; lỗi thì dừng, không mở trình duyệt. (Kèm: `--help` không còn lỗi mã hóa khi chuyển hướng output.) |
+| MIN-07 | ⏳ T9 | Vẫn là các điểm CẦN XÁC MINH trên PS5 thật. |

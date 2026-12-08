@@ -11,10 +11,11 @@ Runs as a separate uvicorn server bound to the PC's LAN IP (see main.py). It exp
 
 from __future__ import annotations
 
-import contextlib
 import ipaddress
 import logging
+import os
 import re
+import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
 from email.utils import formatdate
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -129,6 +131,26 @@ def _iter_file(path: Path, start: int, length: int, client_ip: str, label: str) 
         )
 
 
+def _lookup_file(resolve_token: TokenResolver, token: str, client_ip: str) -> tuple[Path, os.stat_result] | None:
+    """Token → (path, stat) of a regular .pkg file, or None. Blocking: call from a worker thread."""
+    path = resolve_token(token)
+    if path is None:
+        log.info("%s: token không tồn tại", client_ip)
+        return None
+    path = Path(path)
+    if path.suffix.lower() != ".pkg":
+        log.error("Resolver trả về file không phải .pkg: %s", path)
+        return None
+    try:
+        st = path.stat()
+    except OSError:
+        log.warning("%s: file của token không còn trên đĩa: %s", client_ip, path)
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return path, st
+
+
 class _FileStreamResponse(StreamingResponse):
     """StreamingResponse that always closes its file generator.
 
@@ -145,8 +167,19 @@ class _FileStreamResponse(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            with contextlib.suppress(ValueError):  # "generator already executing": thread still reading
+            with anyio.CancelScope(shield=True):
+                await self._close_generator()
+
+    async def _close_generator(self) -> None:
+        # If the client vanished while a worker thread is inside f.read(), close() raises
+        # "generator already executing": wait for that one chunk read (≤ 1 MB) to finish, then close.
+        for _ in range(250):  # ~5 s max
+            try:
                 self._generator.close()
+                return
+            except ValueError:
+                await anyio.sleep(0.02)
+        log.warning("Không đóng được luồng đọc file sau 5 s (đĩa chậm?) — để GC đóng")
 
 
 class _IpWhitelist:
@@ -157,7 +190,10 @@ class _IpWhitelist:
         self.config = config
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] == "websocket":  # the pkg server has no websocket route: never accept one
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http":  # lifespan
             await self.app(scope, receive, send)
             return
         client = scope.get("client")
@@ -181,21 +217,11 @@ def create_pkg_app(config: Config, resolve_token: TokenResolver) -> FastAPI:
         not_found = JSONResponse({"detail": "Not found"}, status_code=404)
         if not TOKEN_RE.fullmatch(token):
             return not_found
-        path = resolve_token(token)
-        if path is None:
-            log.info("%s: token không tồn tại", client_ip)
+        # SQLite lookup + stat() block: run them off the event loop shared with the UI server.
+        found = await anyio.to_thread.run_sync(_lookup_file, resolve_token, token, client_ip)
+        if found is None:
             return not_found
-        path = Path(path)
-        if path.suffix.lower() != ".pkg":
-            log.error("Resolver trả về file không phải .pkg: %s", path)
-            return not_found
-        try:
-            st = path.stat()
-        except OSError:
-            log.warning("%s: file của token không còn trên đĩa: %s", client_ip, path)
-            return not_found
-        if not path.is_file():
-            return not_found
+        path, st = found
 
         size = st.st_size
         etag = _etag(size, st.st_mtime_ns)
@@ -249,6 +275,8 @@ def build_download_url(host: str, port: int, token: str, filename: str | None = 
 
     `filename` is cosmetic (ignored by the server) and URL-encoded.
     """
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"  # IPv6 literal
     url = f"http://{host}:{port}/pkg/{token}"
     if filename:
         url += "/" + quote(filename, safe="")

@@ -36,6 +36,11 @@ icons_router = APIRouter()
 
 UPLOAD_BUFFER = 4 * 1024 * 1024
 DISK_MARGIN = 512 * 1024 * 1024  # keep at least this much free after an upload
+DISK_CHECK_EVERY = 128 * 1024 * 1024  # re-check free space while writing (chunked / parallel uploads)
+
+# Bytes still to be written by uploads in progress, so two parallel 40 GB uploads cannot both pass
+# the initial free-space check. Only touched from the event loop (no await between check and update).
+_upload_reservations: dict[int, int] = {}
 _BAD_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
@@ -336,18 +341,23 @@ async def upload(request: Request, name: str = Query(..., description="tên file
     length_header = request.headers.get("content-length")
     expected = int(length_header) if length_header and length_header.isdigit() else None
     inbox.mkdir(parents=True, exist_ok=True)
-    if expected is not None:
-        free = shutil.disk_usage(inbox).free
-        if expected + DISK_MARGIN > free:
-            raise ApiError(507, "too_large", f"Ổ đĩa không đủ chỗ: cần {expected:,} byte, còn trống {free:,}")
     if target.exists():
         raise ApiError(409, "exists", f"Đã có file {base} trong inbox")
+    free = shutil.disk_usage(inbox).free
+    reserved = sum(_upload_reservations.values())
+    if (expected or 0) + reserved + DISK_MARGIN > free:
+        need = f"cần {expected:,} byte, " if expected is not None else ""
+        busy = f" (các file đang tải lên khác cần thêm {reserved:,})" if reserved else ""
+        raise ApiError(507, "too_large", f"Ổ đĩa không đủ chỗ: {need}còn trống {free:,}{busy}")
     try:
         f = await anyio.to_thread.run_sync(lambda: part.open("xb"))
     except FileExistsError as exc:
         raise ApiError(409, "exists", f"{base} đang được tải lên") from exc
 
+    upload_id = id(f)
+    _upload_reservations[upload_id] = expected or 0
     written = 0
+    next_check = DISK_CHECK_EVERY
     ok = False
     try:
         buf = bytearray()
@@ -357,11 +367,19 @@ async def upload(request: Request, name: str = Query(..., description="tên file
                 data, buf = bytes(buf), bytearray()
                 await anyio.to_thread.run_sync(f.write, data)
                 written += len(data)
+                if expected is not None:
+                    _upload_reservations[upload_id] = max(0, expected - written)
+                if written >= next_check:
+                    next_check += DISK_CHECK_EVERY
+                    free = await anyio.to_thread.run_sync(lambda: shutil.disk_usage(inbox).free)
+                    if free < DISK_MARGIN:
+                        raise ApiError(507, "disk_full", f"Ổ đĩa sắp đầy (còn {free:,} byte) — đã dừng tải lên {base}")
         if buf:
             await anyio.to_thread.run_sync(f.write, bytes(buf))
             written += len(buf)
         ok = expected is None or written == expected
     finally:
+        _upload_reservations.pop(upload_id, None)
         await anyio.to_thread.run_sync(f.close)
         if not ok:
             with contextlib.suppress(OSError):

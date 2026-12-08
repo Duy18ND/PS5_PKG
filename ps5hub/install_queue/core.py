@@ -127,23 +127,27 @@ class InstallQueue:
     # ------------------------------------------------------------ public API
 
     def enqueue(self, package_id: int, confirm_missing_base: bool = False) -> None:
-        """Queue a PARSED/FAILED/SENT package. Raises MissingBase, InvalidTransition, PackageNotFound."""
-        pkg = self.catalog.get(package_id)
-        if pkg is None:
-            raise PackageNotFound(package_id)
-        if not can_transition(pkg.status, S.QUEUED):
-            raise InvalidTransition(pkg.status, S.QUEUED)
-        if (
-            pkg.pkg_kind in (PkgKind.UPDATE, PkgKind.DLC)
-            and not confirm_missing_base
-            and not (pkg.title_id and self.catalog.has_base(pkg.title_id))
-        ):
-            raise MissingBase(package_id, pkg.title_id)
-        pkg = self.catalog.set_status(package_id, S.QUEUED)
-        self.catalog.log(package_id, "enqueue", "ok", pkg.path.name)
+        """Queue a PARSED/FAILED/SENT package. Raises MissingBase, InvalidTransition, PackageNotFound.
+
+        Check + status change + append happen under the queue lock, so a concurrent cancel() sees
+        either "not queued yet" (and refuses) or the job in `_pending` (and removes it) — never half.
+        """
         with self._cond:
+            pkg = self.catalog.get(package_id)
+            if pkg is None:
+                raise PackageNotFound(package_id)
+            if not can_transition(pkg.status, S.QUEUED) or any(j.package_id == package_id for j in self._pending):
+                raise InvalidTransition(pkg.status, S.QUEUED)
+            if (
+                pkg.pkg_kind in (PkgKind.UPDATE, PkgKind.DLC)
+                and not confirm_missing_base
+                and not (pkg.title_id and self.catalog.has_base(pkg.title_id))
+            ):
+                raise MissingBase(package_id, pkg.title_id)
+            pkg = self.catalog.set_status(package_id, S.QUEUED)
             self._pending.append(_job_for(pkg))
             self._cond.notify_all()
+        self.catalog.log(package_id, "enqueue", "ok", pkg.path.name)
 
     def enqueue_title(self, title_id: str) -> list[int]:
         """Queue every PARSED/FAILED package of a title, in install order. Returns the queued ids."""
@@ -155,12 +159,20 @@ class InstallQueue:
         return queued
 
     def cancel(self, package_id: int) -> None:
-        """Remove a not-yet-sent package from the queue (status back to PARSED)."""
+        """Remove a not-yet-sent package from the queue (status back to PARSED).
+
+        Only a QUEUED package can be cancelled: cancelling a FAILED one would silently wipe its error.
+        """
         with self._cond:
             if self._current == package_id:
                 raise InvalidTransition(S.SENDING, S.PARSED)
+            pkg = self.catalog.get(package_id)
+            if pkg is None:
+                raise PackageNotFound(package_id)
+            if pkg.status is not S.QUEUED:
+                raise InvalidTransition(pkg.status, S.PARSED)
             self._pending = [j for j in self._pending if j.package_id != package_id]
-        self.catalog.set_status(package_id, S.PARSED)
+            self.catalog.set_status(package_id, S.PARSED)
         self.catalog.log(package_id, "cancel", "ok")
 
     def pause(self, reason: str | None = None) -> None:
@@ -253,9 +265,13 @@ class InstallQueue:
 
         for attempt in (1, 2):
             try:
-                with self._cond:
-                    self._last_submit = self._clock()
-                result = self.dpi.submit_install(url)
+                try:
+                    result = self.dpi.submit_install(url)
+                finally:
+                    # The gap is measured from the END of a submit: a slow DPI reply must not eat
+                    # the rest the PS5 gets before the next command.
+                    with self._cond:
+                        self._last_submit = self._clock()
             except DpiUnavailable as exc:
                 if not exc.sent and attempt == 1 and self._sleep(self.retry_delay_seconds):
                     log.info("Thử lại #%d (lệnh chưa tới PS5): %s", pkg.id, exc)

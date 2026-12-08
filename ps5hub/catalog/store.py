@@ -209,11 +209,18 @@ class Catalog:
             pkg = self._get(conn, package_id)
             if not can_transition(pkg.status, PackageStatus.PARSED):
                 raise InvalidTransition(pkg.status, PackageStatus.PARSED)
-            dup = conn.execute(
-                "SELECT id FROM packages WHERE content_id = ? AND app_ver IS ? AND id != ?"
-                " AND status NOT IN ('new', 'invalid') LIMIT 1",
-                (info.content_id, info.app_ver, package_id),
-            ).fetchone()
+            if info.content_id:
+                dup = conn.execute(
+                    "SELECT id FROM packages WHERE content_id = ? AND app_ver IS ? AND id != ?"
+                    " AND status NOT IN ('new', 'invalid') LIMIT 1",
+                    (info.content_id, info.app_ver, package_id),
+                ).fetchone()
+            else:  # no CONTENT_ID (homebrew): "" would match every other id-less package
+                dup = conn.execute(
+                    "SELECT id FROM packages WHERE content_id = '' AND title_id = ? AND pkg_kind = ?"
+                    " AND app_ver IS ? AND id != ? AND status NOT IN ('new', 'invalid') LIMIT 1",
+                    (info.title_id, info.pkg_kind.value, info.app_ver, package_id),
+                ).fetchone()
             if dup is not None:
                 raise DuplicatePackage(dup["id"])
 
