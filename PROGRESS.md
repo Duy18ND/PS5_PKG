@@ -12,6 +12,8 @@
 | T7 Send To | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 10 test mới; đã thử cài/gỡ shortcut thật |
 | T8 Review chéo | ✅ Xong (2026-12-08, Gemini) | Báo cáo `docs/REVIEW.md`: 1 nghiêm trọng, 11 trung bình, 7 nhỏ; không sửa code |
 | T8b Sửa theo review | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 18/19 mục đã sửa (MIN-07 chờ T9); 354 test pass |
+| T8c Review lại T8b | ✅ Xong (2026-12-08, Gemini) | 17/18 mục Đạt, 1 Đạt một phần (`SEC-02`); 5 lỗi mới/sót (0 nghiêm trọng, 2 trung bình, 3 nhỏ); 354 test pass |
+| T8d Sửa lỗi T8c | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | NEW-01 → NEW-05 đã sửa ([REVIEW §6](docs/REVIEW.md)); 368 test pass |
 | T9 Test PS5 thật | ⬜ | |
 
 ---

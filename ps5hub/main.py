@@ -77,22 +77,38 @@ class _LocalOnlyGuard:
 
 def _reject_reason(scope: Scope) -> str | None:
     headers = Headers(scope=scope)
-    host = urlsplit(f"//{headers.get('host', '')}").hostname
-    if not _is_loopback_host(host):
+    host_parts = urlsplit(f"//{headers.get('host', '')}")
+    if not _is_loopback_host(host_parts.hostname):
+        return "Host không hợp lệ"
+    host_port = _port(host_parts, "http")
+    if host_port is None:
         return "Host không hợp lệ"
     if scope["type"] == "http" and scope["method"] in SAFE_METHODS:
         return None
     # State-changing request (or websocket handshake): it must come from this UI itself.
     # Sec-Fetch-Site is set by the browser and cannot be forged by a page; "same-site" is refused too
-    # (another local port is a different app). Origin/Referer, when present, must be loopback.
+    # (another local port is a different app). Origin/Referer, when present, must be loopback AND the
+    # same port as Host — for browsers that do not send Sec-Fetch-Site.
     fetch_site = headers.get("sec-fetch-site")
     if fetch_site is not None and fetch_site not in ("same-origin", "none"):
         return "Yêu cầu từ trang khác bị chặn"
     for name in ("origin", "referer"):
         value = headers.get(name)
-        if value is not None and not _is_loopback_host(urlsplit(value).hostname):
+        if value is None:
+            continue
+        parts = urlsplit(value)
+        if not _is_loopback_host(parts.hostname) or _port(parts, parts.scheme) != host_port:
             return "Origin không hợp lệ"
     return None
+
+
+def _port(parts, scheme: str) -> int | None:
+    """Explicit port, else the scheme default; None if malformed."""
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    return port if port is not None else {"http": 80, "https": 443, "ws": 80, "wss": 443}.get(scheme)
 
 
 def create_ui_app(config: Config, services: Services | None = None) -> FastAPI:
@@ -199,14 +215,14 @@ def main(argv: list[str] | None = None) -> None:
     except ConfigError as exc:
         print(f"Lỗi cấu hình: {exc}", file=sys.stderr)
         sys.exit(2)
-    if args.check_config:
-        print(f"Config hợp lệ — giao diện: http://127.0.0.1:{config.ui.port}")
-        return
     try:
         pkg_host = config.pkg_server_host()
     except (ValueError, OSError) as exc:  # no LAN route to the PS5
         print(f"Lỗi mạng: không tìm được IP LAN của PC để PS5 tải file ({exc}).", file=sys.stderr)
         sys.exit(2)
+    if args.check_config:  # run.bat: stop before opening the browser if the app could not start
+        print(f"Config hợp lệ — giao diện: http://127.0.0.1:{config.ui.port}, PS5 tải file từ {pkg_host}")
+        return
     config.ensure_dirs()
     asyncio.run(serve(config, pkg_host))
     log.info("Đã tắt PS5 PKG Hub.")

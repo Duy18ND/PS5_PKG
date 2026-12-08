@@ -11,6 +11,7 @@ too_large · incomplete.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import logging
 import os
 import re
@@ -20,6 +21,7 @@ from typing import Any
 
 import anyio
 from fastapi import APIRouter, Query, Request
+from starlette.requests import ClientDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -39,8 +41,10 @@ DISK_MARGIN = 512 * 1024 * 1024  # keep at least this much free after an upload
 DISK_CHECK_EVERY = 128 * 1024 * 1024  # re-check free space while writing (chunked / parallel uploads)
 
 # Bytes still to be written by uploads in progress, so two parallel 40 GB uploads cannot both pass
-# the initial free-space check. Only touched from the event loop (no await between check and update).
+# the initial free-space check. Only touched from the event loop; the check and the reservation
+# happen with no await in between.
 _upload_reservations: dict[int, int] = {}
+_upload_ids = itertools.count(1)
 _BAD_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
@@ -325,6 +329,24 @@ def safe_upload_name(name: str) -> str:
     return base
 
 
+async def _stream_until_disconnect(request: Request):
+    """request.stream() that ends quietly (sets request.state.upload_disconnected) when the client
+    goes away — a cancelled browser upload is normal, not an "Exception in ASGI application"."""
+    request.state.upload_disconnected = False
+    try:
+        async for chunk in request.stream():
+            yield chunk
+    except ClientDisconnect:
+        request.state.upload_disconnected = True
+
+
+def _close_upload(f, part_to_delete: Path | None) -> None:
+    f.close()
+    if part_to_delete is not None:
+        with contextlib.suppress(OSError):
+            part_to_delete.unlink()
+
+
 @router.post("/upload")
 async def upload(request: Request, name: str = Query(..., description="tên file .pkg")) -> dict[str, Any]:
     """Raw-body upload (`fetch(url, {method: "POST", body: file})`) streamed into the inbox.
@@ -343,25 +365,33 @@ async def upload(request: Request, name: str = Query(..., description="tên file
     inbox.mkdir(parents=True, exist_ok=True)
     if target.exists():
         raise ApiError(409, "exists", f"Đã có file {base} trong inbox")
-    free = shutil.disk_usage(inbox).free
+    free = await anyio.to_thread.run_sync(lambda: shutil.disk_usage(inbox).free)
+    # ---- no await from here until the reservation is recorded ----
     reserved = sum(_upload_reservations.values())
     if (expected or 0) + reserved + DISK_MARGIN > free:
         need = f"cần {expected:,} byte, " if expected is not None else ""
         busy = f" (các file đang tải lên khác cần thêm {reserved:,})" if reserved else ""
         raise ApiError(507, "too_large", f"Ổ đĩa không đủ chỗ: {need}còn trống {free:,}{busy}")
-    try:
-        f = await anyio.to_thread.run_sync(lambda: part.open("xb"))
-    except FileExistsError as exc:
-        raise ApiError(409, "exists", f"{base} đang được tải lên") from exc
-
-    upload_id = id(f)
+    upload_id = next(_upload_ids)
     _upload_reservations[upload_id] = expected or 0
+    try:
+        # Shielded so a cancellation cannot drop the file object the thread just opened; it is then
+        # delivered at the next await, inside the try/finally below that closes and deletes it.
+        with anyio.CancelScope(shield=True):
+            f = await anyio.to_thread.run_sync(lambda: part.open("xb"))
+    except BaseException as exc:
+        _upload_reservations.pop(upload_id, None)
+        if isinstance(exc, FileExistsError):
+            raise ApiError(409, "exists", f"{base} đang được tải lên") from exc
+        raise
+
     written = 0
     next_check = DISK_CHECK_EVERY
     ok = False
+    disconnected = False
     try:
         buf = bytearray()
-        async for chunk in request.stream():
+        async for chunk in _stream_until_disconnect(request):
             buf += chunk
             if len(buf) >= UPLOAD_BUFFER:
                 data, buf = bytes(buf), bytearray()
@@ -374,16 +404,20 @@ async def upload(request: Request, name: str = Query(..., description="tên file
                     free = await anyio.to_thread.run_sync(lambda: shutil.disk_usage(inbox).free)
                     if free < DISK_MARGIN:
                         raise ApiError(507, "disk_full", f"Ổ đĩa sắp đầy (còn {free:,} byte) — đã dừng tải lên {base}")
-        if buf:
+        disconnected = request.state.upload_disconnected
+        if buf and not disconnected:
             await anyio.to_thread.run_sync(f.write, bytes(buf))
             written += len(buf)
-        ok = expected is None or written == expected
+        ok = not disconnected and (expected is None or written == expected)
     finally:
         _upload_reservations.pop(upload_id, None)
-        await anyio.to_thread.run_sync(f.close)
-        if not ok:
-            with contextlib.suppress(OSError):
-                part.unlink()
+        # Shielded: if the request task is being cancelled (tab closed, server stopping), an unshielded
+        # await here would be cancelled too, leaving a huge .part that blocks every retry with 409.
+        with anyio.CancelScope(shield=True):
+            await anyio.to_thread.run_sync(_close_upload, f, None if ok else part)
+    if disconnected:
+        log.info("Tải lên %s bị hủy giữa chừng (%s byte) — đã xóa file tạm", base, f"{written:,}")
+        raise ApiError(400, "aborted", f"Tải lên {base} bị ngắt giữa chừng")
     if not ok:
         raise ApiError(400, "incomplete", f"Tải lên bị thiếu dữ liệu: {written:,}/{expected:,} byte")
     try:

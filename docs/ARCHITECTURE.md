@@ -46,7 +46,7 @@ UI/API còn có **guard Host/Origin** (`main.create_ui_app`):
 - `Host` phải là loopback → chặn DNS-rebinding.
 - Request ghi (POST/PUT/DELETE…) và handshake websocket → 403 nếu `Sec-Fetch-Site` khác
   `same-origin`/`none`, hoặc `Origin`/`Referer` (khi có) không phải loopback → chặn trang web khác
-  trong cùng trình duyệt gửi lệnh cài (CSRF). Pkg server không bao giờ nhận websocket.
+  trong cùng trình duyệt gửi lệnh cài (CSRF). `Origin`/`Referer` còn phải cùng cổng với `Host`. Pkg server không bao giờ nhận websocket.
 
 ## 2. Cấu trúc thư mục
 
@@ -251,7 +251,7 @@ dpi_unavailable · file_missing · bad_name · exists · too_large · incomplete
 | GET | `/api/queue` | `available, running, paused, pause_reason, current, pending` |
 | POST | `/api/queue/pause` · `/api/queue/resume` | |
 | GET | `/api/logs?limit=200` | mới nhất trước |
-| POST | `/api/upload?name=<file>.pkg` | **body thô** (`fetch(url, {method:"POST", body:file})`), không multipart; ghi `.part` rồi đổi tên; 409 exists, 507 too_large (tính cả dung lượng các upload đang chạy) / disk_full (kiểm tra lại mỗi 128 MB khi ghi); UI tải lần lượt từng file |
+| POST | `/api/upload?name=<file>.pkg` | **body thô** (`fetch(url, {method:"POST", body:file})`), không multipart; ghi `.part` rồi đổi tên; 409 exists, 507 too_large (tính cả dung lượng các upload đang chạy) / disk_full (kiểm tra lại mỗi 128 MB khi ghi) / 400 aborted (client ngắt: file tạm luôn bị xóa, kể cả khi task bị hủy); UI tải lần lượt từng file |
 | GET | `/icons/{id}.png` | icon đã cache |
 
 Gói JSON: `id, file_name, path, file_exists, file_size, status, pkg_kind, title, title_id,

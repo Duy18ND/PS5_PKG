@@ -1386,8 +1386,13 @@
     let lastTime = Date.now();
     let lastLoaded = 0;
 
-    xhr.open("POST", "/api/upload?name=" + encodeURIComponent(file.name), true);
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    try {
+      xhr.open("POST", "/api/upload?name=" + encodeURIComponent(file.name), true);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    } catch (err) {
+      failUploadStart(item, err);
+      return;
+    }
 
     xhr.upload.onprogress = function (ev) {
       if (ev.lengthComputable) {
@@ -1445,7 +1450,20 @@
       finishUpload(item);
     };
 
-    xhr.send(file);
+    try {
+      xhr.send(file);
+    } catch (err) {
+      failUploadStart(item, err);
+    }
+  }
+
+  // A synchronous throw from open()/send() fires none of the xhr events: without this the item
+  // would stay "uploading" forever and pumpUploads() would never start the files waiting behind it.
+  function failUploadStart(item, err) {
+    item.status = "error";
+    item.message = "Không đọc được file để tải lên" + (err && err.message ? " (" + err.message + ")" : "");
+    showToast("Upload thất bại: " + item.name, "danger");
+    finishUpload(item);
   }
 
   function initUploadZone() {

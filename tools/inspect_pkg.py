@@ -23,13 +23,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from ps5hub.pkg import PkgIncompleteError, PkgParseError, debug_dump, parse_pkg, sha256_file  # noqa: E402
 
 _UNSAFE_NAME_CHARS = re.compile(r"[^A-Za-z0-9._-]")
+# Windows device names: "CON.png" is not a regular file on many Windows versions.
+_RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 
 
 def icon_file_name(*candidates: str | None) -> str:
     """Safe icon file name from metadata read out of the .pkg (untrusted: may contain "../", backslashes, ":")."""
     for value in candidates:
         cleaned = _UNSAFE_NAME_CHARS.sub("_", value or "").strip("._")[:64]
-        if cleaned:
+        if cleaned and cleaned.split(".")[0].lower() not in _RESERVED_NAMES:
             return cleaned + ".png"
     return "icon.png"
 

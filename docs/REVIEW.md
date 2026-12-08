@@ -234,3 +234,101 @@ Test hồi quy cho từng mục: `tests/test_review_fixes.py` (43 test). Toàn b
 | MIN-05 | ✅ Đã sửa | Parser thay ký tự điều khiển trong metadata bằng khoảng trắng. |
 | MIN-06 | ✅ Đã sửa | `run.bat` chạy `python -m ps5hub --check-config` trước; lỗi thì dừng, không mở trình duyệt. (Kèm: `--help` không còn lỗi mã hóa khi chuyển hướng output.) |
 | MIN-07 | ⏳ T9 | Vẫn là các điểm CẦN XÁC MINH trên PS5 thật. |
+
+---
+
+## 5. Review lại T8b (T8c — Gemini, 2026-12-08)
+
+> **Phạm vi đối chiếu:** `git diff 158d6c7 2033ffc`, toàn bộ module rủi ro cao và `tests/test_review_fixes.py`.  
+> **Kết quả chạy test:** `.venv\Scripts\python -m pytest -q` → **354 passed, 1 warning** (`StarletteDeprecationWarning`).  
+> **Kiểm tra Luật An toàn sau T8b:** **Đạt** — không có request ra internet (kể cả `tools/` và `run.bat`), không bind `0.0.0.0`, không ghi/xóa file trên PS5, không có đường nào gửi 2 lệnh cài song song (worker đơn + `self._cond` + `BEGIN IMMEDIATE` + `sent=True` không retry).
+
+### 5.1. Bảng kết luận từng mục (SEC-01 … MIN-06)
+
+| Mục | Kết luận | Ghi chú |
+| :--- | :--- | :--- |
+| **SEC-01** | **Đạt** | Path traversal bị chặn bằng whitelist ký tự + kiểm tra `icon_path.parent != root`; test thất bại trên code cũ. **Đồng ý hạ mức xuống Trung bình**: đây là tool CLI chạy tay cục bộ và chỉ ghi PNG đã kiểm tra chữ ký `\x89PNG`, không phải RCE từ xa. Còn 1 góc nhỏ với tên thiết bị Windows (`NEW-03`). |
+| **SAFE-01** | **Đạt** | `_last_submit` gán trong `finally` sau `submit_install` đúng trên mọi nhánh (thành công, từ chối, retry, ngoại lệ); bất biến nghỉ ≥ `min_gap_seconds` giữ vững; test bắt được lỗi cũ. |
+| **SAFE-02** | **Đạt** | `_read_reply` dùng tổng deadline `time.monotonic() + self.timeout` và `settimeout(remaining)` trước mỗi `recv`; mọi lỗi sau `sendall` đều trả `sent=True` hoặc `DpiProtocolError` (không bao giờ gửi lại); test bắt được lỗi cũ. |
+| **SAFE-03** | **Đạt** | UI poll 15 s, cache 10 s, bỏ ping khi queue có `current_package_id`; test bắt được lỗi cũ. Lưu ý nhỏ: nếu PS5 tắt ngay giữa lệnh gửi và từ chối nhanh, thanh trên có thể hiển thị "Online" từ cache tối đa ~10–25 s trong khi banner hàng đợi đã tạm dừng ngay với lý do offline (không ảnh hưởng an toàn PS5). |
+| **SAFE-04** | **Đạt** | Chuẩn hóa IP ở `config.py` + `is_allowed`, bọc `[...]` cho IPv6 ở `build_download_url`; test bắt được lỗi cũ. |
+| **SEC-02** | **Đạt một phần** | Upload chunked kiểm tra lại mỗi 128 MB (`507 disk_full`) và UI xếp hàng tuần tự (`pumpUploads`) đã hoạt động và có test bắt được lỗi cũ; tuy nhiên vẫn còn **2 lỗi trung bình** ở `routes.py` (`NEW-01` race qua `await part.open("xb")` và `NEW-02` `finally` không shield nên hủy upload làm sót file `.part`) + 1 góc nhỏ ở `app.js` (`NEW-04`). |
+| **SEC-03** | **Đạt** | `_reject_reason` chặn `Sec-Fetch-Site` khác `same-origin`/`none`, chặn `Origin`/`Referer` ngoài loopback (gồm `Origin: null`), không chặn nhầm Web UI (`127.0.0.1` / `localhost`) hay `tools/send_to_ps5.py` (`GET /health`); test bắt được lỗi cũ. Còn 1 góc nhỏ khi thiếu `Sec-Fetch-Site` (`NEW-05`). |
+| **COR-01** | **Đạt** | File tạm `<name>.<pid>.part`, `same_content` so 1 MiB đầu + 1 MiB cuối, kiểm tra dung lượng trống trước khi copy, `inbox_name` bỏ `.`/`~$`, vòng lặp retry khi trùng tên lúc rename; hard link + `part.unlink()` chỉ giảm link count, không bao giờ xóa file gốc; 5 test bắt được lỗi cũ. |
+| **COR-02** | **Đạt** | `enqueue` và `cancel` giữ `self._cond` quanh bước kiểm tra + SQLite; thứ tự khóa luôn là `_cond → SQLite` (worker/pause/`_fail` không giữ SQLite khi lấy `_cond`) nên **không có deadlock**; `cancel` từ chối `FAILED`/`PARSED`; bất biến tối đa 1 `SENDING` giữ nguyên; test bắt được lỗi cũ. |
+| **COR-03** | **Đạt** | Khóa `normcase(path)` + `_paths` giữ chính tả mới nhất trên đĩa; đổi tên hoa/thường rồi xóa truyền đúng `Path` tới `on_removed` và khớp `path_key` trong Catalog; test bắt được lỗi cũ trên Windows. |
+| **COR-04** | **Đạt** | **Đồng ý với quyết định D16** (giữ `NEW`, không chuyển `INVALID`): `package_size @0x430` chưa xác minh với fPKG thật, `NEW` không thuộc `SERVABLE_STATUSES` và không vào queue nên an toàn tương đương `INVALID`, đồng thời UI tách riêng badge `"Thiếu dữ liệu"` + nút `Đọc lại`. Lưu ý nhỏ: `test_review_fixes.py` chưa có test kiểm tra badge `"Thiếu dữ liệu"` trên `app.js` (mới kiểm tra thông điệp backend ở `test_ingest.py`). |
+| **COR-05** | **Đạt** | Tra token + `stat` + `S_ISREG` đã chạy qua `anyio.to_thread.run_sync(_lookup_file, ...)` ngoài event loop. Lưu ý nhỏ: chưa có test hồi quy riêng trong `test_review_fixes.py` xác nhận `_lookup_file` chạy trên worker thread. |
+| **MIN-01** | **Đạt** | `content_id == ""` so trùng theo `(title_id, pkg_kind, app_ver)`; test bắt được lỗi cũ. |
+| **MIN-02** | **Đạt** | `_close_generator` chạy trong `CancelScope(shield=True)` chờ tối đa 5 s để chunk 1 MB đọc xong rồi `close()`, không làm treo tắt app và giải phóng handle trên Windows. Lưu ý nhỏ: chưa có test hồi quy riêng mô phỏng `ValueError("generator already executing")` trong `test_review_fixes.py`. |
+| **MIN-03** | **Đạt** | UI guard kiểm tra websocket (đóng mã `1008`), pkg server từ chối mọi websocket mã `1008`; test bắt được lỗi cũ. |
+| **MIN-04** | **Đạt** | `tests/test_safety_no_internet.py` quét thêm `tools/`, `run.bat`, `config.example.toml` và các đuôi `.ps1/.bat/.cmd`. |
+| **MIN-05** | **Đạt** | `_clean` thay `[\x00-\x1f\x7f]+` bằng khoảng trắng cho mọi trường chuỗi và `content_id`; test bắt được lỗi cũ. |
+| **MIN-06** | **Đạt** | `run.bat` chạy `python -m ps5hub --check-config` và thoát `exit /b 2` trước khi mở trình duyệt; test kiểm tra đúng thứ tự lệnh. Lưu ý nhỏ: `--check-config` chỉ kiểm tra `load_config()`, chưa kiểm tra `pkg_server_host()` (nếu PC mất mạng LAN thì server thoát sau khi `run.bat` đã hẹn mở trình duyệt). |
+
+---
+
+### 5.2. Danh sách lỗi mới / lỗ hổng còn sót trong bản sửa T8b
+
+#### [NEW-01] Race condition giữ chỗ dung lượng upload qua `await part.open("xb")`
+- **Vị trí:** `ps5hub/api/routes.py:346-358` (trái với nhận xét ở dòng `41-42`)
+- **Mức độ:** **Trung bình**
+- **Tình huống tái hiện:**
+  - Comment dòng `42` ghi *"no await between check and update"*, nhưng thực tế dòng `353` có `f = await anyio.to_thread.run_sync(lambda: part.open("xb"))` nằm **giữa** bước đọc `reserved = sum(_upload_reservations.values())` (dòng `347`) và bước ghi `_upload_reservations[upload_id] = expected or 0` (dòng `358`).
+  - Khi 2 tab trình duyệt (hoặc 2 client cục bộ) gửi đồng thời 2 request `POST /api/upload` cho 2 file 40 GB trên ổ còn trống 50 GB: request 1 vượt qua kiểm tra ở dòng `348` rồi nhường event loop ở `await part.open("xb")`; request 2 chạy ngay lúc đó thấy `_upload_reservations` vẫn rỗng nên cũng vượt qua dòng `348`, dẫn tới cả 2 cùng ghi vào ổ đĩa (chỉ dừng muộn sau khi đụng ngưỡng kiểm tra định kỳ `DISK_CHECK_EVERY`). Ngoài ra `shutil.disk_usage(inbox)` ở dòng `346` cũng chạy đồng bộ trên event loop chung.
+- **Gợi ý sửa:**
+  - Dùng khóa đếm tăng dần (`itertools.count`) thay cho `id(f)`, cộng đặt chỗ vào `_upload_reservations[upload_id]` **ngay trước** `await part.open("xb")` (sau khi `disk_usage` trả về, không có `await` xen giữa check và reserve), và giải phóng trong `try/finally` nếu `part.open("xb")` lỗi. Chạy `shutil.disk_usage` qua `anyio.to_thread.run_sync`.
+
+#### [NEW-02] `finally` của `POST /api/upload` không bọc `CancelScope(shield=True)` → ngắt kết nối làm rò rỉ file `.part` và chặn vĩnh viễn lần upload lại
+- **Vị trí:** `ps5hub/api/routes.py:381-386`
+- **Mức độ:** **Trung bình**
+- **Tình huống tái hiện:**
+  - Trong lúc đang upload `game.pkg` (ví dụ 20 GB), người dùng bấm **Hủy** trên UI (`xhr.abort()`), đóng tab, hoặc tắt server khiến ASGI hủy coroutine của `upload()` (`CancelledError` phát sinh tại `request.stream()` hoặc `f.write`).
+  - Luồng nhảy vào `finally:` (dòng `381`), nhưng dòng `383` gọi `await anyio.to_thread.run_sync(f.close)` **không có `anyio.CancelScope(shield=True)`**. Vì task đang ở trạng thái cancelled, lệnh `await` lập tức ném lại `CancelledError` mà **không chạy `f.close()` và bỏ qua dòng `384-386` (`part.unlink()`)**.
+  - Hệ quả trên Windows: file tạm `inbox/game.pkg.part` (có thể hàng chục GB) không bị xóa, khiến mọi lần upload lại `game.pkg` sau đó đều bị từ chối với lỗi `409 exists ("game.pkg đang được tải lên")` cho đến khi người dùng tự vào thư mục `inbox` xóa file `.part`.
+- **Gợi ý sửa:**
+  - Bọc khối dọn dẹp trong `finally:` bằng `with anyio.CancelScope(shield=True):`, đóng `f` rồi mới `part.unlink(missing_ok=True)` trong `anyio.to_thread.run_sync` (tương tự cách `pkg_server.py:170` đã làm đúng).
+
+#### [NEW-03] `tools/inspect_pkg.py:icon_file_name` chưa chặn tên thiết bị dành riêng của Windows (`CON`, `NUL`, `PRN`, `COM1`…)
+- **Vị trí:** `tools/inspect_pkg.py:28-34, 40-43`
+- **Mức độ:** **Nhỏ**
+- **Tình huống tái hiện:**
+  - File `.pkg` đặt `content_id = "CON"` (hoặc `"NUL"`, `"AUX"`, `"LPT1"`). `icon_file_name("CON")` trả về `"CON.png"`. Trên Windows, `CON.png` vẫn bị nhận là tên thiết bị hệ thống (không phải file thường trong `icon_out`), gây lỗi `OSError` / `ValueError` ở `save_icon` hoặc ghi dữ liệu PNG ra thiết bị console.
+- **Gợi ý sửa:**
+  - Kiểm tra `cleaned.split(".")[0].lower()` với tập tên dành riêng `_RESERVED` (như `ps5hub/api/routes.py:45, 323`) trong `icon_file_name` để bỏ qua ứng viên đó và chuyển sang fallback tiếp theo / `"icon.png"`.
+
+#### [NEW-04] Hàng chờ upload trên Web UI bị kẹt nếu `xhr.send(file)` ném ngoại lệ đồng bộ
+- **Vị trí:** `ps5hub/web/static/app.js:1379-1449` (cụ thể dòng `1381, 1448`)
+- **Mức độ:** **Nhỏ**
+- **Tình huống tái hiện:**
+  - Người dùng thả nhiều file `.pkg` vào hàng chờ upload; trước khi tới lượt file thứ 2, nguồn file bị rút/mất quyền đọc hoặc lỗi trình duyệt làm `xhr.send(file)` ném lỗi đồng bộ. Do không có `try/catch` quanh `xhr.open` / `xhr.send`, `item.status` kẹt mãi ở `"uploading"`, `finishUpload(item)` không được gọi, và điều kiện kiểm tra ở `pumpUploads()` (dòng `1362`) chặn toàn bộ các file `"waiting"` còn lại.
+- **Gợi ý sửa:**
+  - Bọc `xhr.open(...)` / `xhr.send(file)` trong `try { ... } catch (err) { item.status = "error"; item.message = ...; finishUpload(item); }`.
+
+#### [NEW-05] `_reject_reason` chưa kiểm tra cổng khi header `Sec-Fetch-Site` không có mặt
+- **Vị trí:** `ps5hub/main.py:88-95`
+- **Mức độ:** **Nhỏ**
+- **Tình huống tái hiện:**
+  - Trên các trình duyệt không gửi `Sec-Fetch-Site` (ví dụ Safari bản cũ hoặc client nhúng), nếu một trang web cục bộ khác chạy ở `http://127.0.0.1:3000` gửi `POST` sang `http://127.0.0.1:8000` kèm `Origin: http://127.0.0.1:3000`, dòng `93` chỉ kiểm tra `_is_loopback_host(urlsplit(value).hostname)` (bỏ qua số cổng) nên request vẫn lọt qua dù comment ở dòng `87` ghi *"another local port is a different app"*. (Trên Chrome/Edge/Firefox hiện đại đã bị chặn bởi `Sec-Fetch-Site: same-site`.)
+- **Gợi ý sửa:**
+  - Khi `origin` (hoặc `referer`) có mặt, ngoài kiểm tra hostname là loopback, kiểm tra thêm cổng phải khớp cổng của header `Host` (hoặc so khớp toàn bộ `netloc` chuẩn hóa với `Host`).
+
+---
+
+## 6. Xử lý lỗi T8c (T8d — Claude Sonnet 5.5, 2026-12-08)
+
+Toàn bộ: **368 test pass** (ổn định qua 3 lần chạy). Đã chạy thử trên uvicorn thật: upload bị ngắt
+giữa chừng → `.part` bị xóa, upload lại cùng tên → 200.
+
+| Mục | Kết quả | Cách sửa |
+| :-- | :-- | :-- |
+| NEW-01 | ✅ Đã sửa | Xác nhận lỗi bằng test trước khi sửa. Giờ giữ chỗ dung lượng **ngay sau** bước kiểm tra (không có `await` xen giữa), khóa lấy từ `itertools.count`; `disk_usage` chạy trong thread; giải phóng chỗ nếu mở file lỗi. Test: `test_parallel_uploads_cannot_both_pass_free_space_check`. |
+| NEW-02 | ✅ Đã sửa | Xác nhận lỗi bằng test (task bị hủy → `.part` còn sót). Đóng + xóa file tạm trong `CancelScope(shield=True)`; bước `part.open` cũng được shield để không mất file handle khi bị hủy đúng lúc. Kèm: client ngắt kết nối giờ chỉ ghi 1 dòng INFO, không còn "Exception in ASGI application". Test: `test_cancelled_upload_removes_part_file`. |
+| NEW-03 | ✅ Đã sửa | `icon_file_name` bỏ qua tên thiết bị Windows (`CON`, `NUL`, `COM1`…) và chuyển sang tên dự phòng. |
+| NEW-04 | ✅ Đã sửa | `xhr.open`/`xhr.send` được bọc `try/catch` → `failUploadStart` đánh dấu lỗi và chạy tiếp hàng chờ. |
+| NEW-05 | ✅ Đã sửa | `Origin`/`Referer` phải cùng **cổng** với `Host` (không chỉ là loopback); `Host` có cổng sai định dạng → 403. |
+| Ghi chú MIN-06 | ✅ Đã làm | `--check-config` kiểm tra luôn IP LAN của PC (`pkg_server_host()`), nên `run.bat` dừng trước khi mở trình duyệt nếu PC mất mạng LAN. |
+| Ghi chú SAFE-03 | Giữ nguyên | Thanh trạng thái có thể hiện "Online" từ cache tối đa ~10–25 s sau khi PS5 tắt; banner hàng đợi vẫn báo tạm dừng ngay. Không ảnh hưởng an toàn. |
+
+Ngoài review: sửa test chạy lúc pass lúc fail `test_install_queue.py::test_install_one` (test đọc log
+ngay khi thấy SENT, trong khi worker ghi log ngay sau đó) → chờ cả dòng log.

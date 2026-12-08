@@ -129,7 +129,7 @@ def test_install_one(catalog, tmp_path, dpi, make_queue) -> None:
     wait_for(lambda: status(catalog, pid) is S.SENT)
     token = catalog.get(pid).token
     assert dpi.submitted == [f"http://pc/pkg/{token}"]
-    assert any(e.result == "sent" for e in catalog.list_logs())
+    wait_for(lambda: any(e.result == "sent" for e in catalog.list_logs()))  # log is written just after SENT
 
 
 def test_order_within_title(catalog, tmp_path, dpi, make_queue) -> None:

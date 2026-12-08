@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -468,3 +469,154 @@ def test_run_bat_stops_before_browser_on_config_error() -> None:
     check = bat.index("if errorlevel 1")
     assert check < bat.index("start http://")
     assert "exit /b 2" in bat[check:bat.index("start http://")]
+
+
+# ---------------------------------------------------------------- T8c NEW-01 / NEW-02 upload (raw ASGI)
+
+
+def _upload_scope(name: str, length: int | None) -> dict:
+    headers = [(b"host", b"127.0.0.1:8000"), (b"content-type", b"application/octet-stream")]
+    if length is not None:
+        headers.append((b"content-length", str(length).encode()))
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/upload",
+        "raw_path": b"/api/upload",
+        "root_path": "",
+        "query_string": f"name={name}".encode(),
+        "headers": headers,
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8000),
+    }
+
+
+class _SlowBody:
+    """ASGI receive(): one chunk, then nothing until released (a big upload still in flight)."""
+
+    def __init__(self) -> None:
+        self.first = True
+        self.release = anyio.Event()
+
+    async def __call__(self) -> dict:
+        if self.first:
+            self.first = False
+            return {"type": "http.request", "body": b"x" * 10, "more_body": True}
+        await self.release.wait()
+        return {"type": "http.disconnect"}
+
+
+async def _call(app, scope: dict, receive) -> int:
+    status = {"code": 0}
+
+    async def send(message: dict) -> None:
+        if message["type"] == "http.response.start":
+            status["code"] = message["status"]
+
+    try:
+        await app(scope, receive, send)
+    except Exception:  # e.g. ClientDisconnect once the fake body ends: the request got past the checks
+        return -1
+    return status["code"]
+
+
+def test_parallel_uploads_cannot_both_pass_free_space_check(services, monkeypatch: pytest.MonkeyPatch) -> None:
+    """NEW-01: 2 × 40 GB on 50 GB free — the second must be refused even though the first is
+    still inside `await part.open()` when the second checks."""
+    gb = 1024**3
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10**13, 0, 50 * gb))
+    real_open = Path.open
+
+    def slow_open(self, *a, **kw):  # widen the window the race needs
+        time.sleep(0.2)
+        return real_open(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "open", slow_open)
+    app = create_ui_app(services.config, services)
+    codes: dict[str, int] = {}
+
+    async def main() -> None:
+        first = _SlowBody()
+        async with anyio.create_task_group() as tg:
+
+            async def run(name: str, body) -> None:
+                codes[name] = await _call(app, _upload_scope(name, 40 * gb), body)
+
+            tg.start_soon(run, "a.pkg", first)
+            await anyio.sleep(0.05)  # first request is now waiting in part.open()
+            second = _SlowBody()
+            second.release.set()
+            await run("b.pkg", second)
+            first.release.set()
+
+    anyio.run(main)
+    assert codes["b.pkg"] == 507
+    assert routes._upload_reservations == {}
+
+
+def test_cancelled_upload_removes_part_file(services) -> None:
+    """NEW-02: the request task is cancelled mid-upload (tab closed, server stopping):
+    the .part file must still be closed and deleted, or every retry answers 409."""
+    app = create_ui_app(services.config, services)
+    inbox = services.config.paths.inbox_dir
+
+    async def main() -> None:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(_call, app, _upload_scope("c.pkg", 10**9), _SlowBody())
+            with anyio.fail_after(5):
+                while not (inbox / "c.pkg.part").exists():
+                    await anyio.sleep(0.01)
+            await anyio.sleep(0.05)
+            tg.cancel_scope.cancel()
+
+    anyio.run(main)
+    assert not (inbox / "c.pkg.part").exists()
+    assert routes._upload_reservations == {}
+    assert _client(services).post("/api/upload?name=c.pkg", content=b"retry").status_code == 200
+
+
+# ---------------------------------------------------------------- T8c NEW-03 / NEW-04 / NEW-05
+
+
+@pytest.mark.parametrize("cid", ["CON", "nul", "Com1", "LPT9.x", "aux"])
+def test_icon_file_name_skips_windows_device_names(cid: str) -> None:
+    assert icon_file_name(cid, "CUSA12345") == "CUSA12345.png"
+    assert icon_file_name(cid) == "icon.png"
+
+
+def test_ui_upload_start_errors_do_not_block_queue() -> None:
+    js = (ROOT / "ps5hub" / "web" / "static" / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function uploadOne(item)") : js.index("function failUploadStart(")]
+    assert body.count("failUploadStart(item, err)") == 2  # open() and send() are both guarded
+    assert "finishUpload(item);" in js[js.index("function failUploadStart(") :]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "http://127.0.0.1:3000"},  # other local app, browser without Sec-Fetch-Site
+        {"Origin": "http://localhost"},  # port 80
+        {"Referer": "http://127.0.0.1:3000/page"},
+        {"Origin": "http://127.0.0.1:notaport"},
+    ],
+)
+def test_guard_blocks_other_local_ports(config, headers: dict[str, str]) -> None:
+    client = TestClient(create_ui_app(config), base_url=LOCAL)
+    assert client.post("/health", headers=headers).status_code == 403
+
+
+def test_guard_allows_localhost_alias_on_same_port(config) -> None:
+    client = TestClient(create_ui_app(config), base_url="http://localhost:8000")
+    assert client.post("/health", headers={"Origin": "http://localhost:8000"}).status_code == 405
+
+
+def test_check_config_resolves_pc_lan_ip(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    from ps5hub.main import main
+
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('[ps5]\nip = "127.0.0.1"\n[ui]\nport = 18001\n[pkg_server]\nport = 18801\n', encoding="utf-8")
+    main(["--config", str(cfg), "--check-config"])
+    assert "PS5 tải file từ 127.0.0.1" in capsys.readouterr().out
