@@ -21,9 +21,10 @@ Format (big-endian), per public documentation (psdevwiki "PKG files", LibOrbisPk
       0x14 u32 size
       0x18 u64 padding
 
-CẦN XÁC MINH với file thật (tools/inspect_pkg.py):
-  - package_size @0x430 equals the real file size of a complete retail/fake pkg.
-  - param.sfo / icon0.png entries are unencrypted in the user's pkgs.
+Đã xác minh 2026-12-08 trên 1 fPKG homebrew thật (PS5-Xplorer.pkg, 81 264 640 byte, 23 entry):
+  - package_size @0x430 == kích thước file thật.
+  - param.sfo (0x1000) / icon0.png (0x1200) không mã hóa (flags1 = 0); icon là PNG 512×512.
+CẦN XÁC MINH thêm: pkg game lớn (base/update/DLC 50 GB+) — cùng định dạng, nhưng chưa có file để thử.
 
 Nothing here decrypts anything. Never reads more than the regions above: safe on 50 GB+ files.
 """

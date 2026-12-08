@@ -2,9 +2,9 @@
 
 | Task | Trạng thái | Ghi chú |
 | :--- | :--- | :--- |
-| T0 Kiểm tra PS5 | ⏳ Chờ người dùng | Ghi kết quả vào `docs/PS5_ENV.md` — **T4 cần** |
+| T0 Kiểm tra PS5 | ⏳ Đang làm (2026-12-08) | ✅ Parser đúng trên pkg PS4 thật (PS5-Xplorer.pkg); ⏳ chờ bật PS5 để dò DPI v1/v2 |
 | T1 Kiến trúc + khung | ✅ Xong (2026-12-08, Claude Opus 5.5) | 60 test pass. Repo: github.com/Duy18ND/PS5_PKG |
-| T2 Parser PKG | ✅ Xong (2026-12-08, Claude Opus 5.5) | 100 test pass; cần thử với 1 PKG **PS4** thật |
+| T2 Parser PKG | ✅ Xong (2026-12-08, Claude Opus 5.5) | 100 test pass; đã đúng trên 1 fPKG PS4 thật (package_size @0x430, SFO, ICON) |
 | T3 Pkg server Range | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 158 test pass; đã thử curl trên uvicorn thật |
 | T4 DPI + hàng đợi | ✅ Code xong (2026-12-08, Claude Opus 5.5) | 294 test pass; v1 đầy đủ; v2 chờ T0 điền endpoint vào config |
 | T5 Catalog + watcher + API | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 242 test pass; đã chạy thử đầu-cuối |

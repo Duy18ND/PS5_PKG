@@ -311,12 +311,12 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 | D13 | Ping DPI = TCP connect, không gọi HTTP/gửi JSON | Không giả định endpoint `/ping`; không gửi lệnh khi chỉ kiểm tra |
 | D14 | Thêm chuyển `QUEUED → FAILED` | Gói hỏng trước khi gửi (file bị xóa) |
 | D15 | Không tự gửi lại khi lệnh có thể đã tới PS5 | Tránh cài 2 lần một gói |
-| D16 | File ngắn hơn header (`PkgIncompleteError`) giữ NEW, không chuyển INVALID (T8b, COR-04) | `package_size` @0x430 chưa xác minh; NEW không bao giờ được phục vụ; UI báo "Thiếu dữ liệu" |
+| D16 | File ngắn hơn header (`PkgIncompleteError`) giữ NEW, không chuyển INVALID (T8b, COR-04) | Lúc quyết định `package_size` @0x430 chưa xác minh (nay đã đúng trên 1 fPKG thật, vẫn giữ để thận trọng); NEW không bao giờ được phục vụ; UI báo "Thiếu dữ liệu" |
 | D17 | Send To so trùng bằng kích thước + 1 MiB đầu/cuối, file tạm riêng theo PID (T8b, COR-01) | Không đọc lại 50 GB; 2 lần Send To không đụng nhau |
 
 ## 10. Câu hỏi mở
 
 - Endpoint + body gửi URL của **DPI v2** (chờ T0 → điền `ps5.dpi_v2_submit_*` trong config.toml).
 - DPI v1 chịu được kết nối TCP rỗng (ping) không; ý nghĩa các mã `res` khác 0.
-- `package_size` @0x430 có đúng bằng kích thước file PKG PS4 thật không (T2 đã dùng, chờ file thật để xác minh).
+- ~~`package_size` @0x430 = kích thước file thật~~ → **đã xác minh** trên fPKG homebrew thật (PS5-Xplorer.pkg, 2026-12-08); SFO/ICON không mã hóa. Còn chờ: 1 pkg game lớn 50 GB+.
 - DPI có báo tiến trình cài không (`get_status`) — tùy phiên bản etaHEN.
