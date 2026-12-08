@@ -1,0 +1,48 @@
+"""DpiClient interface.
+
+Clients are synchronous (blocking sockets with timeouts). They are only ever called from the
+install queue's single worker thread, which guarantees one command in flight at a time.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import ClassVar
+
+from ps5hub.models import DpiStatus, SubmitResult
+
+
+class DpiError(Exception):
+    """Base error for DPI communication."""
+
+
+class DpiUnavailable(DpiError):
+    """PS5/DPI not reachable (connection refused, timeout) — usually: exploit/etaHEN not loaded."""
+
+
+class DpiProtocolError(DpiError):
+    """DPI answered something we do not understand."""
+
+
+class DpiClient(ABC):
+    mode: ClassVar[str]  # "v1" or "v2"
+
+    def __init__(self, host: str, port: int, timeout: float) -> None:
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+
+    @abstractmethod
+    def ping(self) -> bool:
+        """True if DPI answers. Must not raise for an offline PS5: return False."""
+
+    @abstractmethod
+    def submit_install(self, url: str) -> SubmitResult:
+        """Ask DPI to download+install the pkg at `url`.
+
+        Raises DpiUnavailable / DpiProtocolError. A refusal by DPI is SubmitResult(accepted=False).
+        """
+
+    def get_status(self) -> DpiStatus | None:
+        """Optional progress/status. Default: not supported."""
+        return None

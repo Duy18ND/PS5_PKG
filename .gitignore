@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# Local runtime data — never commit
+config.toml
+inbox/
+data/
+*.pkg
+*.ffpfsc
+*.ffpkg
+*.log
+
+# Editors
+.vscode/
+.idea/

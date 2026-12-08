@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ps5hub"
+version = "0.1.0"
+description = "PS5 PKG Hub — PC-side LAN tool that catalogs PS4 .pkg files and pushes them to etaHEN DPI"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+ps5hub = "ps5hub.main:main"
+
+[tool.setuptools.packages.find]
+include = ["ps5hub*"]
+
+[tool.setuptools.package-data]
+ps5hub = ["web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

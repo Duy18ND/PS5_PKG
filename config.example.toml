@@ -1,0 +1,41 @@
+# PS5 PKG Hub — cấu hình mẫu.
+# Copy file này thành config.toml rồi sửa IP cho đúng mạng của bạn.
+# Đường dẫn tương đối được tính từ thư mục chứa file config.
+
+[ps5]
+# IP LAN của PS5 (Settings → Network → View Connection Status). Bắt buộc là IP nội bộ.
+ip = "192.168.1.50"
+# "v2" = etaHEN DPI HTTP (cổng 12800), "v1" = DPI TCP JSON (cổng 9090). Xem docs/PS5_ENV.md (T0).
+dpi_mode = "v2"
+dpi_v1_port = 9090
+dpi_v2_port = 12800
+# Giây chờ tối đa khi gọi DPI.
+dpi_timeout = 10.0
+
+[ui]
+# Giao diện web + API quản lý. CHỈ được là loopback: không máy nào khác trong LAN truy cập được.
+host = "127.0.0.1"
+port = 8000
+
+[pkg_server]
+# Server phát file .pkg cho PS5 tải (hỗ trợ Range).
+# "auto" = tự chọn IP LAN của PC trên đường đi tới PS5. Hoặc ghi IP LAN cụ thể, ví dụ "192.168.1.10".
+# Không cho phép 0.0.0.0 hay IP public.
+bind_host = "auto"
+port = 8800
+# IP được phép tải. Để trống = chỉ PS5 (ps5.ip). 127.0.0.1 luôn được phép để tự test bằng curl.
+allowed_ips = []
+
+[install]
+# Giây nghỉ tối thiểu giữa 2 lệnh cài gửi tới PS5 (không dồn PS5).
+min_gap_seconds = 5.0
+# Tự đẩy vào hàng đợi cài ngay khi parse xong file mới trong inbox. Mặc định TẮT.
+auto_install = false
+
+[paths]
+inbox_dir = "inbox"
+data_dir = "data"
+
+[watcher]
+# File được coi là "chép xong" khi kích thước không đổi trong ngần này giây.
+stable_seconds = 5.0
