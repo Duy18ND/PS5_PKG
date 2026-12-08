@@ -110,13 +110,20 @@ inbox/, data/          dữ liệu runtime (gitignore). data/ chứa ps5hub.sqli
 
 Chữ ký đầy đủ + docstring hợp đồng nằm trong code stub (đã tạo ở T1). Tóm tắt:
 
-### 5.1 `pkg` (T2)
+### 5.1 `pkg` (T2 ✔)
 ```python
 parse_pkg(path: Path) -> PkgInfo            # raise PkgIncompleteError | PkgParseError
 sha256_file(path: Path, chunk_size=4 MiB) -> str
 parse_sfo(data: bytes) -> dict[str, str | int]   # raise SfoParseError
+debug_dump(path: Path) -> dict              # chỉ cho tools/inspect_pkg.py --raw
 ```
-Đọc bằng seek, không load cả file, không giải mã. Chi tiết định dạng: xem prompt T2 + ghi "CẦN XÁC MINH".
+Đọc bằng seek, không load cả file, không giải mã. Định dạng chi tiết: docstring đầu
+`pkg/parser.py` và `pkg/sfo.py`.
+
+Cách catalog (T5) xử lý lỗi:
+- `PkgIncompleteError` → file có thể đang chép: giữ `NEW`, thử lại sau.
+- `PkgParseError` khác (sai magic, PKG PS5 `\x7fFIH`, PARAM.SFO mã hóa, gói hỏng) → `INVALID`, lưu
+  thông điệp lỗi vào `error` để hiện trên UI.
 
 ### 5.2 `server` (T3)
 ```python
@@ -231,5 +238,5 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 ## 10. Câu hỏi mở
 
 - Endpoint + body gửi URL của **DPI v2** (chờ T0).
-- Header PKG có trường **tổng kích thước** để phát hiện file chép dở không, ở offset nào (T2 xác minh).
+- `package_size` @0x430 có đúng bằng kích thước file PKG PS4 thật không (T2 đã dùng, chờ file thật để xác minh).
 - DPI có báo tiến trình cài không (`get_status`) — tùy phiên bản etaHEN.
