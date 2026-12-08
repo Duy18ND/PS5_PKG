@@ -20,13 +20,19 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ps5hub import __version__
+from ps5hub.api import icons_router
+from ps5hub.api import router as api_router
+from ps5hub.api.routes import ApiError, api_error_handler
 from ps5hub.config import Config, ConfigError, load_config
 from ps5hub.server.pkg_server import create_pkg_app
+from ps5hub.services import Services, build_services
 
 log = logging.getLogger("ps5hub")
 
@@ -45,30 +51,61 @@ def _is_loopback_host(host: str | None) -> bool:
         return False
 
 
-def create_ui_app(config: Config) -> FastAPI:
-    """Management UI + API. T5 adds `app.include_router(...)` BEFORE the static mount below."""
-    app = FastAPI(title="PS5 PKG Hub", version=__version__)
-    app.state.config = config
+class _LocalOnlyGuard:
+    """Pure ASGI middleware (streams large uploads untouched).
 
-    @app.middleware("http")
-    async def local_only_guard(request: Request, call_next):
-        # Host check blocks DNS-rebinding; Origin check blocks other websites in the same browser
-        # from POSTing to this local API (CSRF). Both matter because the API controls the PS5.
-        host = urlsplit(f"//{request.headers.get('host', '')}").hostname
+    Host check blocks DNS-rebinding; Origin check blocks other websites open in the same browser
+    from POSTing to this local API (CSRF). Both matter because the API controls the PS5.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        host = urlsplit(f"//{headers.get('host', '')}").hostname
         if not _is_loopback_host(host):
-            return JSONResponse({"detail": "Host không hợp lệ"}, status_code=403)
-        origin = request.headers.get("origin")
-        if request.method not in SAFE_METHODS and origin is not None:
+            await JSONResponse({"detail": "Host không hợp lệ"}, status_code=403)(scope, receive, send)
+            return
+        origin = headers.get("origin")
+        if scope["method"] not in SAFE_METHODS and origin is not None:
             if not _is_loopback_host(urlsplit(origin).hostname):
-                return JSONResponse({"detail": "Origin không hợp lệ"}, status_code=403)
-        return await call_next(request)
+                await JSONResponse({"detail": "Origin không hợp lệ"}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def create_ui_app(config: Config, services: Services | None = None) -> FastAPI:
+    """Management UI + API. Without `services` only /health and the static UI are served (tests)."""
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if services is not None:
+            services.start()
+        try:
+            yield
+        finally:
+            if services is not None:
+                services.stop()
+
+    app = FastAPI(title="PS5 PKG Hub", version=__version__, lifespan=lifespan)
+    app.state.config = config
+    app.state.services = services
+    app.add_middleware(_LocalOnlyGuard)
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__, "dpi_mode": config.ps5.dpi_mode}
 
-    # --- T5: app.include_router(api_router, prefix="/api") goes here ---
+    if services is not None:
+        app.add_exception_handler(ApiError, api_error_handler)
+        app.include_router(api_router)
+        app.include_router(icons_router)
 
+    # Must stay last: it catches every path not matched above.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="web")
     return app
 
@@ -104,9 +141,9 @@ def _stop_on_signals(servers: list[uvicorn.Server]) -> Iterator[None]:
 
 
 async def serve(config: Config, pkg_host: str) -> None:
-    ui_app = create_ui_app(config)
-    # T5 replaces this resolver with catalog.get_by_token(token).path
-    pkg_app = create_pkg_app(config, resolve_token=lambda token: None)
+    services = build_services(config, pkg_host)
+    ui_app = create_ui_app(config, services)
+    pkg_app = create_pkg_app(config, resolve_token=services.resolve_token)
 
     ui_server = _ManagedServer(
         uvicorn.Config(ui_app, host=config.ui.host, port=config.ui.port, log_level="info")

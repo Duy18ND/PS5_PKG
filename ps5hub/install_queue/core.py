@@ -17,6 +17,18 @@ from ps5hub.catalog.store import Catalog
 from ps5hub.dpi.base import DpiClient
 
 
+class MissingBase(Exception):
+    """enqueue() of an update/DLC whose title has no base package in the catalog.
+
+    The API answers 409 and the UI asks the user; re-calling with confirm_missing_base=True queues it.
+    """
+
+    def __init__(self, package_id: int, title_id: str | None) -> None:
+        super().__init__(f"Gói #{package_id} ({title_id}) là Update/DLC nhưng chưa có bản Base trong danh mục")
+        self.package_id = package_id
+        self.title_id = title_id
+
+
 @dataclass(frozen=True)
 class QueueSnapshot:
     running: bool
@@ -46,6 +58,7 @@ class InstallQueue:
         raise NotImplementedError("T4")
 
     def enqueue(self, package_id: int, confirm_missing_base: bool = False) -> None:
+        """Queue a PARSED/FAILED/SENT package. Raises MissingBase, models.InvalidTransition, PackageNotFound."""
         raise NotImplementedError("T4")
 
     def enqueue_title(self, title_id: str) -> None:

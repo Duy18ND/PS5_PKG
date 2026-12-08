@@ -48,12 +48,29 @@ ALLOWED_TRANSITIONS: dict[PackageStatus, frozenset[PackageStatus]] = {
     S.INVALID: frozenset({S.NEW}),  # file changed on disk → re-parse
     S.QUEUED: frozenset({S.SENDING, S.PARSED}),  # PARSED = cancelled by user
     S.SENDING: frozenset({S.SENT, S.FAILED}),
-    S.SENT: frozenset({S.QUEUED, S.INSTALLED_VERIFIED}),  # QUEUED = user re-installs
+    # NEW from SENT/INSTALLED_VERIFIED = the file was replaced on disk → treat as a new package.
+    S.SENT: frozenset({S.QUEUED, S.INSTALLED_VERIFIED, S.NEW}),  # QUEUED = user re-installs
     S.FAILED: frozenset({S.QUEUED, S.PARSED, S.NEW}),
-    S.INSTALLED_VERIFIED: frozenset({S.QUEUED}),
+    S.INSTALLED_VERIFIED: frozenset({S.QUEUED, S.NEW}),
 }
 
 del S
+
+
+# Statuses whose file may be served to the PS5 by the pkg server.
+SERVABLE_STATUSES = frozenset(
+    {
+        PackageStatus.PARSED,
+        PackageStatus.QUEUED,
+        PackageStatus.SENDING,
+        PackageStatus.SENT,
+        PackageStatus.FAILED,  # DPI may have started the download before the submit failed/timed out
+        PackageStatus.INSTALLED_VERIFIED,
+    }
+)
+
+# Statuses during which the package belongs to the install queue: never delete/reset under it.
+BUSY_STATUSES = frozenset({PackageStatus.QUEUED, PackageStatus.SENDING})
 
 
 def can_transition(current: PackageStatus, target: PackageStatus) -> bool:
@@ -95,7 +112,8 @@ class Package:
     path: Path
     file_size: int
     status: PackageStatus
-    token: str  # random, unguessable; download URL = /pkg/<token>
+    token: str  # random, unguessable; download URL = /pkg/<token>. Rotated when the file changes.
+    file_mtime_ns: int | None = None  # with file_size: detects a file replaced on disk
     content_id: str | None = None
     title_id: str | None = None
     title: str | None = None

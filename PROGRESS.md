@@ -7,11 +7,49 @@
 | T2 Parser PKG | ✅ Xong (2026-12-08, Claude Opus 5.5) | 100 test pass; cần thử với 1 PKG **PS4** thật |
 | T3 Pkg server Range | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 158 test pass; đã thử curl trên uvicorn thật |
 | T4 DPI + hàng đợi | ⬜ | Cần T0 |
-| T5 Catalog + watcher + API | ⬜ | |
+| T5 Catalog + watcher + API | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 242 test pass; đã chạy thử đầu-cuối |
 | T6 Web UI | ⬜ | |
 | T7 Send To | ⬜ | |
 | T8 Review chéo | ⬜ | |
 | T9 Test PS5 thật | ⬜ | |
+
+---
+
+## T5 — Catalog + watcher + API
+
+**Đã làm**
+- `catalog/store.py`: SQLite (WAL), đổi trạng thái nguyên tử bằng `BEGIN IMMEDIATE`, phát hiện file
+  bị thay (size/mtime) → NEW + token mới, phát hiện trùng, icon cache theo id, log cài đặt.
+- `watcher/inbox.py`: polling; file sẵn sàng khi ổn định `stable_seconds` **và** không tiến trình nào
+  còn mở (`CreateFileW` share=0); báo cả file bị xóa.
+- `ingest.py`: file sẵn sàng → parse → PARSED / NEW (đang chép) / INVALID (hỏng, trùng);
+  `auto_install` (mặc định tắt) đẩy vào hàng đợi; file bị xóa → xóa khỏi danh mục hoặc giữ lịch sử.
+- `services.py`: gom mọi thành phần; **chưa có T4 thì app vẫn chạy**, API cài trả 503 kèm lý do.
+  Pkg server chỉ phục vụ gói hợp lệ (không bao giờ NEW/INVALID).
+- `api/routes.py`: 14 endpoint (bảng đầy đủ: ARCHITECTURE §5.8). Upload body thô, ghi `.part` rồi
+  đổi tên, kiểm tra tên file (chặn `..`, ký tự cấm Windows, `CON`…), chỗ trống ổ đĩa, không ghi đè.
+- `main.py`: nối services vào cả 2 server, lifespan start/stop; guard Host/Origin chuyển sang ASGI thuần.
+- `install_queue/core.py`: thêm ngoại lệ `MissingBase` (API trả 409 `missing_base`); `models.py`:
+  thêm SENT/INSTALLED_VERIFIED → NEW (file bị thay), `SERVABLE_STATUSES`, `BUSY_STATUSES`,
+  trường `Package.file_mtime_ns`.
+
+**Test**: 242 pass (84 test mới: catalog, watcher, ingest, api).
+
+**Chạy thử đầu-cuối** (app thật, cổng 18000/18800): chép `Base Game.pkg` vào inbox + upload
+`update.pkg` qua API + 1 file rác → `/api/games` nhóm đúng CUSA, Base trước Update, file rác INVALID
+kèm lý do; icon 200; cài → 503 "đang chờ T4"; PS5 tải qua pkg server trùng byte; token của gói
+INVALID → 404; xóa file rác → biến khỏi danh mục; log đầy đủ.
+
+**Lưu ý cho T4**
+- `InstallQueue.enqueue` phải raise `MissingBase` / `InvalidTransition` / `PackageNotFound` (API đã
+  map sẵn). Dùng `Catalog.set_status` cho mọi thay đổi trạng thái, `catalog.has_base(title_id)`,
+  `catalog.list_title(title_id)` (đã xếp đúng thứ tự cài).
+- Khi `create_dpi_client` không còn raise `NotImplementedError`, `build_services` tự bật hàng đợi.
+- Hàng đợi nằm trong RAM: khi app khởi động lại, `start()` phải khôi phục từ catalog — gói `SENDING`
+  (app tắt giữa chừng) → FAILED; gói `QUEUED` → nạp lại vào hàng đợi (hoặc về PARSED), không bỏ quên.
+
+**Chưa làm (để sau)**: tùy chọn chuyển file đã cài sang `inbox/Installed/`; SHA-256 tự động
+(có `set_sha256` nhưng chưa ai gọi — file lớn tính rất lâu).
 
 ---
 

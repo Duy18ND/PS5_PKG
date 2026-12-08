@@ -1,0 +1,387 @@
+"""REST API `/api/*` + `/icons/*` for the web UI.
+
+Runs only on the loopback UI server, behind the Host/Origin guard in `main.create_ui_app`.
+Install commands never call DPI here: they go through `InstallQueue` (one worker, one at a time).
+
+Error format: `{"detail": "<thông điệp>", "code": "<mã>"}` with codes
+not_found · invalid_state · missing_base · dpi_unavailable · file_missing · bad_name · exists ·
+too_large · incomplete.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+import anyio
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from ps5hub import __version__
+from ps5hub.catalog import PackageNotFound, TitleGroup
+from ps5hub.install_queue import MissingBase
+from ps5hub.models import BUSY_STATUSES, InvalidTransition, Package, PackageStatus
+from ps5hub.services import Services
+
+log = logging.getLogger("ps5hub.api")
+
+router = APIRouter(prefix="/api")
+icons_router = APIRouter()
+
+UPLOAD_BUFFER = 4 * 1024 * 1024
+DISK_MARGIN = 512 * 1024 * 1024  # keep at least this much free after an upload
+_BAD_NAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.code = code
+        self.detail = detail
+
+
+def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail, "code": exc.code}, status_code=exc.status)
+
+
+def _services(request: Request) -> Services:
+    return request.app.state.services
+
+
+# ---------------------------------------------------------------- serialization
+
+
+def package_json(pkg: Package) -> dict[str, Any]:
+    """Public view of a package. The download token is deliberately not exposed."""
+    return {
+        "id": pkg.id,
+        "file_name": pkg.path.name,
+        "path": str(pkg.path),
+        "file_exists": pkg.path.is_file(),
+        "file_size": pkg.file_size,
+        "status": pkg.status.value,
+        "pkg_kind": pkg.pkg_kind.value,
+        "title": pkg.title,
+        "title_id": pkg.title_id,
+        "content_id": pkg.content_id,
+        "app_ver": pkg.app_ver,
+        "version": pkg.version,
+        "category": pkg.category,
+        "icon_url": f"/icons/{pkg.id}.png" if pkg.icon_path else None,
+        "sha256": pkg.sha256,
+        "error": pkg.error,
+        "created_at": pkg.created_at.isoformat() if pkg.created_at else None,
+        "updated_at": pkg.updated_at.isoformat() if pkg.updated_at else None,
+    }
+
+
+def group_json(group: TitleGroup) -> dict[str, Any]:
+    return {
+        "title_id": group.title_id,
+        "title": group.title,
+        "has_base": group.has_base,
+        "icon_url": next((f"/icons/{p.id}.png" for p in group.packages if p.icon_path), None),
+        "total_size": sum(p.file_size for p in group.packages),
+        "packages": [package_json(p) for p in group.packages],
+    }
+
+
+def _require(services: Services, package_id: int) -> Package:
+    pkg = services.catalog.get(package_id)
+    if pkg is None:
+        raise ApiError(404, "not_found", f"Không có gói #{package_id}")
+    return pkg
+
+
+def _require_queue(services: Services):
+    if services.queue is None:
+        raise ApiError(503, "dpi_unavailable", services.unavailable_reason or "Chưa có trình gửi lệnh cài")
+    return services.queue
+
+
+def _queue_call(fn, *args, **kwargs):
+    """Run an InstallQueue method and map its exceptions to API errors."""
+    try:
+        return fn(*args, **kwargs)
+    except MissingBase as exc:
+        raise ApiError(409, "missing_base", str(exc)) from exc
+    except InvalidTransition as exc:
+        raise ApiError(409, "invalid_state", str(exc)) from exc
+    except PackageNotFound as exc:
+        raise ApiError(404, "not_found", str(exc)) from exc
+
+
+# ---------------------------------------------------------------- info
+
+
+@router.get("/config")
+def get_config(request: Request) -> dict[str, Any]:
+    s = _services(request)
+    c = s.config
+    return {
+        "version": __version__,
+        "ps5_ip": c.ps5.ip,
+        "dpi_mode": c.ps5.dpi_mode,
+        "auto_install": c.install.auto_install,
+        "inbox_dir": str(c.paths.inbox_dir),
+        "pkg_server": f"http://{s.pkg_host}:{c.pkg_server.port}",
+        "install_available": s.queue is not None,
+        "install_unavailable_reason": s.unavailable_reason,
+    }
+
+
+@router.get("/ps5/status")
+def ps5_status(request: Request) -> dict[str, Any]:
+    s = _services(request)
+    online = s.ping_ps5()
+    return {
+        "ps5_ip": s.config.ps5.ip,
+        "dpi_mode": s.config.ps5.dpi_mode,
+        "dpi_available": s.dpi is not None,
+        "online": online,
+        "message": (
+            s.unavailable_reason
+            if online is None
+            else ("PS5 sẵn sàng" if online else "Không kết nối được DPI — PS5 tắt hoặc chưa chạy exploit/etaHEN?")
+        ),
+    }
+
+
+# ---------------------------------------------------------------- catalog
+
+
+@router.get("/games")
+def list_games(request: Request) -> dict[str, Any]:
+    s = _services(request)
+    return {
+        "titles": [group_json(g) for g in s.catalog.list_grouped()],
+        "others": [package_json(p) for p in s.catalog.list_ungrouped()],
+    }
+
+
+@router.get("/packages/{package_id}")
+def get_package(request: Request, package_id: int) -> dict[str, Any]:
+    return package_json(_require(_services(request), package_id))
+
+
+@router.delete("/packages/{package_id}")
+def delete_package(request: Request, package_id: int) -> dict[str, Any]:
+    """Remove from the catalog only. The .pkg file stays on disk (it would be re-added by the
+    watcher only if it changes)."""
+    s = _services(request)
+    pkg = _require(s, package_id)
+    if pkg.status in BUSY_STATUSES:
+        raise ApiError(409, "invalid_state", "Gói đang trong hàng đợi cài — hủy khỏi hàng đợi trước")
+    s.catalog.delete(package_id)
+    s.catalog.log(None, "delete", "ok", f"#{package_id} {pkg.path.name} (file vẫn giữ nguyên)")
+    return {"deleted": package_id}
+
+
+@router.post("/packages/{package_id}/rescan")
+def rescan_package(request: Request, package_id: int) -> dict[str, Any]:
+    s = _services(request)
+    pkg = _require(s, package_id)
+    if pkg.status in BUSY_STATUSES:
+        raise ApiError(409, "invalid_state", "Gói đang trong hàng đợi cài")
+    try:
+        s.ingestor.rescan(package_id)
+    except FileNotFoundError as exc:
+        raise ApiError(409, "file_missing", str(exc)) from exc
+    except InvalidTransition as exc:
+        raise ApiError(409, "invalid_state", str(exc)) from exc
+    return package_json(s.catalog.require(package_id))
+
+
+# ---------------------------------------------------------------- install / queue
+
+
+class InstallRequest(BaseModel):
+    confirm_missing_base: bool = False
+
+
+@router.post("/packages/{package_id}/install")
+def install_package(request: Request, package_id: int, body: InstallRequest | None = None) -> dict[str, Any]:
+    s = _services(request)
+    pkg = _require(s, package_id)
+    if pkg.status is PackageStatus.INVALID:
+        raise ApiError(409, "invalid_state", f"Gói không hợp lệ, không thể cài: {pkg.error or ''}".strip())
+    if pkg.status is PackageStatus.NEW:
+        raise ApiError(409, "invalid_state", "Gói chưa được đọc xong thông tin")
+    if not pkg.path.is_file():
+        raise ApiError(409, "file_missing", f"Không còn file {pkg.path.name}")
+    queue = _require_queue(s)
+    _queue_call(queue.enqueue, package_id, confirm_missing_base=bool(body and body.confirm_missing_base))
+    return package_json(s.catalog.require(package_id))
+
+
+@router.post("/titles/{title_id}/install")
+def install_title(request: Request, title_id: str) -> dict[str, Any]:
+    s = _services(request)
+    if not s.catalog.list_title(title_id):
+        raise ApiError(404, "not_found", f"Không có game {title_id}")
+    queue = _require_queue(s)
+    _queue_call(queue.enqueue_title, title_id)
+    return {"title_id": title_id, "packages": [package_json(p) for p in s.catalog.list_title(title_id)]}
+
+
+@router.post("/packages/{package_id}/cancel")
+def cancel_package(request: Request, package_id: int) -> dict[str, Any]:
+    s = _services(request)
+    _require(s, package_id)
+    _queue_call(_require_queue(s).cancel, package_id)
+    return package_json(s.catalog.require(package_id))
+
+
+def _snapshot_json(s: Services) -> dict[str, Any]:
+    if s.queue is None:
+        return {
+            "available": False,
+            "reason": s.unavailable_reason,
+            "running": False,
+            "paused": False,
+            "pause_reason": None,
+            "current": None,
+            "pending": [],
+        }
+    snap = s.queue.snapshot()
+    current = s.catalog.get(snap.current_package_id) if snap.current_package_id is not None else None
+    pending = [p for p in (s.catalog.get(i) for i in snap.pending_package_ids) if p is not None]
+    return {
+        "available": True,
+        "reason": None,
+        "running": snap.running,
+        "paused": snap.paused,
+        "pause_reason": snap.pause_reason,
+        "current": package_json(current) if current else None,
+        "pending": [package_json(p) for p in pending],
+    }
+
+
+@router.get("/queue")
+def get_queue(request: Request) -> dict[str, Any]:
+    return _snapshot_json(_services(request))
+
+
+@router.post("/queue/pause")
+def pause_queue(request: Request) -> dict[str, Any]:
+    s = _services(request)
+    _require_queue(s).pause("Tạm dừng bởi người dùng")
+    return _snapshot_json(s)
+
+
+@router.post("/queue/resume")
+def resume_queue(request: Request) -> dict[str, Any]:
+    s = _services(request)
+    _require_queue(s).resume()
+    return _snapshot_json(s)
+
+
+# ---------------------------------------------------------------- logs
+
+
+@router.get("/logs")
+def get_logs(request: Request, limit: int = Query(200, ge=1, le=5000)) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": e.id,
+            "package_id": e.package_id,
+            "action": e.action,
+            "result": e.result,
+            "message": e.message,
+            "at": e.at.isoformat(),
+        }
+        for e in _services(request).catalog.list_logs(limit)
+    ]
+
+
+# ---------------------------------------------------------------- upload
+
+
+def safe_upload_name(name: str) -> str:
+    """Validate a client-supplied file name: plain base name, `.pkg`, no Windows-illegal chars."""
+    name = (name or "").strip().rstrip(". ")
+    base = Path(name.replace("\\", "/")).name
+    if not base or base != name or _BAD_NAME_CHARS.search(base) or len(base) > 200:
+        raise ApiError(400, "bad_name", "Tên file không hợp lệ")
+    if not base.lower().endswith(".pkg") or base.startswith((".", "~$")):
+        raise ApiError(400, "bad_name", "Chỉ nhận file .pkg")
+    if base.split(".")[0].lower() in _RESERVED:
+        raise ApiError(400, "bad_name", "Tên file trùng tên thiết bị của Windows")
+    return base
+
+
+@router.post("/upload")
+async def upload(request: Request, name: str = Query(..., description="tên file .pkg")) -> dict[str, Any]:
+    """Raw-body upload (`fetch(url, {method: "POST", body: file})`) streamed into the inbox.
+
+    Written to `<name>.part` (ignored by the watcher), then renamed to `<name>` when complete;
+    the watcher picks it up from there like any other file.
+    """
+    s = _services(request)
+    inbox = s.config.paths.inbox_dir
+    base = safe_upload_name(name)
+    target = inbox / base
+    part = inbox / (base + ".part")
+
+    length_header = request.headers.get("content-length")
+    expected = int(length_header) if length_header and length_header.isdigit() else None
+    inbox.mkdir(parents=True, exist_ok=True)
+    if expected is not None:
+        free = shutil.disk_usage(inbox).free
+        if expected + DISK_MARGIN > free:
+            raise ApiError(507, "too_large", f"Ổ đĩa không đủ chỗ: cần {expected:,} byte, còn trống {free:,}")
+    if target.exists():
+        raise ApiError(409, "exists", f"Đã có file {base} trong inbox")
+    try:
+        f = await anyio.to_thread.run_sync(lambda: part.open("xb"))
+    except FileExistsError as exc:
+        raise ApiError(409, "exists", f"{base} đang được tải lên") from exc
+
+    written = 0
+    ok = False
+    try:
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf += chunk
+            if len(buf) >= UPLOAD_BUFFER:
+                data, buf = bytes(buf), bytearray()
+                await anyio.to_thread.run_sync(f.write, data)
+                written += len(data)
+        if buf:
+            await anyio.to_thread.run_sync(f.write, bytes(buf))
+            written += len(buf)
+        ok = expected is None or written == expected
+    finally:
+        await anyio.to_thread.run_sync(f.close)
+        if not ok:
+            with contextlib.suppress(OSError):
+                part.unlink()
+    if not ok:
+        raise ApiError(400, "incomplete", f"Tải lên bị thiếu dữ liệu: {written:,}/{expected:,} byte")
+    try:
+        os.rename(part, target)  # fails (no overwrite) if the target appeared meanwhile
+    except FileExistsError as exc:
+        part.unlink(missing_ok=True)
+        raise ApiError(409, "exists", f"Đã có file {base} trong inbox") from exc
+    s.catalog.log(None, "upload", "ok", f"{base} ({written:,} byte)")
+    log.info("Đã nhận file tải lên: %s (%s byte)", base, f"{written:,}")
+    return {"file_name": base, "size": written}
+
+
+# ---------------------------------------------------------------- icons
+
+
+@icons_router.get("/icons/{package_id:int}.png")
+def get_icon(request: Request, package_id: int) -> FileResponse:
+    path = _services(request).catalog.icon_file(package_id)
+    if not path.is_file():
+        raise ApiError(404, "not_found", "Không có icon")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-cache"})

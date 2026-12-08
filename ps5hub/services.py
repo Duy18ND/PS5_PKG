@@ -1,0 +1,127 @@
+"""Builds and owns the long-lived pieces: catalog, DPI client, install queue, watcher, ingestor.
+
+The DPI client / install queue come from T4. Until they exist (or if they fail to build), the hub
+still runs: cataloging works, install endpoints answer 503.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ps5hub.catalog import Catalog
+from ps5hub.config import Config
+from ps5hub.ingest import Ingestor
+from ps5hub.models import SERVABLE_STATUSES
+from ps5hub.server.pkg_server import build_download_url
+from ps5hub.watcher import InboxWatcher
+
+log = logging.getLogger("ps5hub.services")
+
+PING_CACHE_SECONDS = 3.0
+
+
+@dataclass
+class Services:
+    config: Config
+    pkg_host: str
+    catalog: Catalog
+    ingestor: Ingestor
+    watcher: InboxWatcher | None
+    dpi: object | None = None  # DpiClient
+    queue: object | None = None  # InstallQueue
+    unavailable_reason: str | None = None  # why dpi/queue is None
+    _ping_lock: threading.Lock = field(default_factory=threading.Lock)
+    _ping_cache: tuple[float, bool] | None = None
+
+    # ------------------------------------------------------------ pkg server hooks
+
+    def resolve_token(self, token: str) -> Path | None:
+        """TokenResolver for the pkg server: only parsed, valid packages are downloadable."""
+        pkg = self.catalog.get_by_token(token)
+        if pkg is None or pkg.status not in SERVABLE_STATUSES:
+            return None
+        return pkg.path
+
+    def url_for_token(self, token: str) -> str:
+        return build_download_url(self.pkg_host, self.config.pkg_server.port, token)
+
+    # ------------------------------------------------------------ DPI status
+
+    def ping_ps5(self) -> bool | None:
+        """Cached DPI ping (UI polls every few seconds; one ping in flight at a time). None = no DPI client."""
+        if self.dpi is None:
+            return None
+        with self._ping_lock:
+            now = time.monotonic()
+            if self._ping_cache and now - self._ping_cache[0] < PING_CACHE_SECONDS:
+                return self._ping_cache[1]
+            try:
+                online = bool(self.dpi.ping())
+            except Exception:
+                log.exception("DPI ping lỗi")
+                online = False
+            self._ping_cache = (time.monotonic(), online)
+            return online
+
+    # ------------------------------------------------------------ lifecycle
+
+    def start(self) -> None:
+        if self.queue is not None:
+            self.queue.start()
+        if self.watcher is not None:
+            self.watcher.start()
+
+    def stop(self) -> None:
+        if self.watcher is not None:
+            self.watcher.stop()
+        if self.queue is not None:
+            self.queue.stop()
+
+
+def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> Services:
+    catalog = Catalog(config.paths.db_path, config.paths.icons_dir)
+    catalog.init_schema()
+
+    dpi = queue = None
+    reason = None
+    try:
+        from ps5hub.dpi import create_dpi_client
+        from ps5hub.install_queue import InstallQueue
+
+        dpi = create_dpi_client(config)
+        queue = InstallQueue(
+            catalog=catalog,
+            dpi=dpi,
+            url_for_token=lambda t: build_download_url(pkg_host, config.pkg_server.port, t),
+            min_gap_seconds=config.install.min_gap_seconds,
+        )
+    except NotImplementedError as exc:
+        dpi = queue = None
+        reason = f"Chưa có trình gửi lệnh cài ({exc}) — đang chờ T4"
+        log.warning(reason)
+
+    ingestor = Ingestor(catalog, queue=queue, auto_install=config.install.auto_install)
+    watcher = (
+        InboxWatcher(
+            config.paths.inbox_dir,
+            on_ready=ingestor.handle_ready,
+            on_removed=ingestor.handle_removed,
+            stable_seconds=config.watcher.stable_seconds,
+        )
+        if with_watcher
+        else None
+    )
+    return Services(
+        config=config,
+        pkg_host=pkg_host,
+        catalog=catalog,
+        ingestor=ingestor,
+        watcher=watcher,
+        dpi=dpi,
+        queue=queue,
+        unavailable_reason=reason,
+    )

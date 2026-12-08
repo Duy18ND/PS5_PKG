@@ -257,7 +257,10 @@ Màn hình:
 2. Danh mục game dạng lưới thẻ: icon, tên, CUSA, nhóm con Base/Update/DLC kèm version + dung lượng
    + badge trạng thái; nút "Install to PS5" từng gói và "Install all (đúng thứ tự)" cho cả game.
    Cảnh báo rõ khi có Update/DLC mà thiếu Base, hoặc gói trùng.
-3. Vùng kéo-thả upload (hiện tiến trình upload).
+3. Vùng kéo-thả upload (hiện tiến trình upload). API nhận BODY THÔ, không multipart:
+   POST /api/upload?name=<tên>.pkg với body = File (dùng XMLHttpRequest để có upload.onprogress).
+   Bảng endpoint + mã lỗi: docs/ARCHITECTURE.md §5.8. Lỗi 409 code "missing_base" → hỏi người dùng rồi
+   gửi lại với {"confirm_missing_base": true}.
 4. Tab Queue (danh sách job, pause/resume/hủy) và tab Log.
 5. Safety Checklist: modal hiện khi mở lần đầu mỗi phiên, người dùng tick đủ mới đóng:
    tắt auto-update; tắt Rest Mode; PS5 bị chặn internet/domain Sony; không đăng nhập PSN;
