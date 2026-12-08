@@ -273,3 +273,11 @@ def test_v2_submit_config_validation(tmp_path: Path, raw_config, overrides, matc
     raw_config["ps5"].update(overrides)
     with pytest.raises(ConfigError, match=match):
         parse_config(raw_config, base_dir=tmp_path)
+
+
+@pytest.mark.parametrize(("reply", "accepted"), [(b'{"res":"0"}', True), (b'{"res":0}', True), (b'{"res":"1","msg":"x"}', False), (b'{"res":"-2"}', False), (b'{"status":"ok"}', True), (b"OK", True)])
+def test_v2_res_field_in_200_reply(fake_v2, reply: bytes, accepted: bool) -> None:
+    """Real "Elf Arsenal DPI v2": HTTP 200 + {"res": "0"} = queued, any other res = refused."""
+    fake_v2.reply = (200, reply)
+    result = DpiV2Client("127.0.0.1", fake_v2.server_address[1], 2, submit(path="/api/install")).submit_install(URL)
+    assert result.accepted is accepted

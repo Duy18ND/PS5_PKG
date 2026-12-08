@@ -5,7 +5,8 @@ The submit request (method, path, body) is NOT hard-coded: it is taken from conf
 (T0, browser DevTools). Until configured, `submit_install` raises DpiNotConfigured — the tool
 never guesses an endpoint on the PS5.
 
-Accepted = HTTP 2xx. CẦN XÁC MINH (T9): whether DPI v2 also reports refusal inside a 2xx body.
+Accepted = HTTP 2xx and, when the reply is JSON with "res", res == "0" (verified on "Elf Arsenal DPI v2",
+2026-12-08: POST /api/install, body {"url": ...}, reply {"res": "0"} on success).
 """
 
 from __future__ import annotations
@@ -83,7 +84,23 @@ class DpiV2Client(DpiClient):
 
         text = raw.decode("utf-8", errors="replace").strip()
         if 200 <= resp.status < 300:
+            # Verified 2026-12-08 ("Elf Arsenal DPI v2" web UI): POST /api/install answers JSON
+            # {"res": "0"} on success; any other res is a refusal even though HTTP is 200.
+            res = _json_res(text)
+            if res is not None and res != "0":
+                return SubmitResult(accepted=False, message=f"DPI v2 từ chối (res={res})", raw=text)
             return SubmitResult(accepted=True, message=f"DPI v2 đã nhận lệnh cài (HTTP {resp.status})", raw=text)
         if 400 <= resp.status < 600:
             return SubmitResult(accepted=False, message=f"DPI v2 từ chối (HTTP {resp.status}): {text[:200]}", raw=text)
         raise DpiProtocolError(f"DPI v2 trả HTTP {resp.status} không mong đợi")
+
+
+def _json_res(text: str) -> str | None:
+    """The "res" field of a JSON object reply, as a string; None if the reply has no such field."""
+    try:
+        reply = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(reply, dict) and "res" in reply:
+        return str(reply["res"]).strip()
+    return None

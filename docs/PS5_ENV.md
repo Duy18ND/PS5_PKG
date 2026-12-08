@@ -21,20 +21,24 @@ Ghi chú:
 - `PS5-Xplorer.pkg` nhỏ (78 MB) → ứng viên tốt cho lần **cài thử đầu tiên** ở T9.
 - Chưa có pkg game lớn (50 GB+) để thử.
 
-## 2. PS5 — ⏳ chưa làm
+## 2. PS5 — ⏳ đang làm (2026-12-08)
 
 | Mục | Kết quả |
 | :-- | :-- |
 | Firmware | 10.40 |
-| Phiên bản etaHEN | |
-| IP PS5 / IP PC | PC dùng Wi-Fi; PS5 phải cùng dải mạng (không ghi IP cụ thể vào repo) |
-| Kết nối PS5 | dây LAN / Wi-Fi? |
-| DPI v1 (TCP 9090) | |
-| DPI v2 (HTTP 12800) | |
-| Endpoint gửi lệnh DPI v2 | |
-| Kiểm tra an toàn (auto-update OFF, Rest Mode OFF, chặn internet, không PSN) | |
+| Phiên bản etaHEN | (chưa ghi) |
+| Kết nối | **Dây LAN thẳng PS5 ↔ PC** (dải riêng, IP tĩnh). PC không chia sẻ internet (ICS tắt, không forward) → PS5 không có đường ra internet ✅ |
+| DPI v1 (TCP 9090) | đóng |
+| DPI v2 (HTTP 12800) | **mở** — trang web "Elf Arsenal — DPI v2" |
+| Cổng khác | 2121 mở (FTP?) — tool không dùng |
+| Endpoint gửi lệnh DPI v2 | `POST /api/install`, `Content-Type: application/json`, body `{"url": "<URL>"}`; thành công khi JSON trả `res == "0"` (đọc từ JS của trang, chỉ GET) |
+| Firewall PC | thêm rule Inbound chỉ cho PS5 → TCP 8800 trên card Ethernet (`PS5 PKG Hub - pkg server (chi PS5)`) |
+| `send_test.py` (ping) | OK |
 
-### Lần dò 2026-12-08
-- Card Ethernet của PC đang ngắt → PS5 không nối dây trực tiếp với PC.
-- Thử kết nối TCP tới cổng 9090/12800 trên toàn dải Wi-Fi của PC: **không máy nào mở** → lúc đó etaHEN/DPI chưa chạy
-  (PS5 tắt, chưa chạy exploit, hoặc PS5 ở mạng khác).
+### Lần cài thử 1 — PS5-Xplorer.pkg (81 MB) — ❌ chưa thành công
+- Tool: upload → parsed → gửi `POST /api/install` với URL `http://<PC>:8800/pkg/<token>`.
+- DPI v2 **không trả lời trong 10 s**; trang web DPI vẫn trả lời GET bình thường ngay sau đó.
+- **PS5 không mở kết nối nào tới cổng 8800 của PC** (log pkg server trống, không có TCP connection).
+- Tool xử lý đúng luật an toàn: gói → FAILED, hàng đợi tạm dừng, không tự gửi lại.
+- Giả thuyết cần kiểm tra: (a) DPI cần URL kết thúc bằng `.pkg`; (b) firewall vẫn chặn kết nối từ PS5;
+  (c) DPI xử lý đồng bộ và đang chờ thứ khác (thông báo/xác nhận trên PS5). Cần xem màn hình PS5.
