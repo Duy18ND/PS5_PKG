@@ -10,8 +10,19 @@
 | T5 Catalog + watcher + API | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 242 test pass; đã chạy thử đầu-cuối |
 | T6 Web UI | ✅ Xong (2026-12-08; viết trong phiên bị dừng, review + kiểm tra bởi Claude Sonnet 5.5) | 5 test; đã chụp màn hình desktop + mobile |
 | T7 Send To | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 10 test mới; đã thử cài/gỡ shortcut thật |
-| T8 Review chéo | ⬜ | |
+| T8 Review chéo | ✅ Xong (2026-12-08, Gemini) | Báo cáo `docs/REVIEW.md`: 1 nghiêm trọng, 11 trung bình, 7 nhỏ; không sửa code |
 | T9 Test PS5 thật | ⬜ | |
+
+---
+
+## T8 — Review chéo (An toàn PS5, Bảo mật, Đúng đắn, File 50 GB+)
+
+**Đã làm** ([docs/REVIEW.md](docs/REVIEW.md)) — chỉ kiểm toán, **không sửa code nguồn**:
+- Đọc kiểm toán toàn bộ `ps5hub/`, `ps5hub/web/static/`, `tools/`, `run.bat`, `tests/test_safety_no_internet.py` tại commit `4e0b6d4`.
+- **An toàn PS5**: không phát hiện request ra internet, không domain Sony, không bind `0.0.0.0`, không ghi/xóa trên PS5; phát hiện 3 mục trung bình (`min_gap_seconds` bị đo trước `submit_install`, `_read_reply` thiếu tổng deadline, ping TCP rỗng mỗi 5 s + chuẩn hóa IPv6).
+- **Bảo mật**: 1 lỗi **nghiêm trọng** (Path Traversal ở `tools/inspect_pkg.py --icon-out` do `content_id`/`title_id` chưa sanitize); 2 mục trung bình (`POST /api/upload` bỏ qua check ổ đĩa khi chunked/song song; CSRF chưa check `Sec-Fetch-Site`). UI không có XSS (`textContent` 100%), token 192-bit an toàn.
+- **Đúng đắn & 50 GB+**: `parse_range` không off-by-one, không chỗ nào đọc cả file 50 GB+ vào RAM; phát hiện 5 mục trung bình (`send_to_ps5.py` xóa `.part` đang ghi / so trùng bằng `st_size` / thiếu check chỗ trống ổ đĩa; race `enqueue`↔`cancel` & `cancel` reset `FAILED`; `InboxWatcher` phân biệt hoa/thường trên Windows; `PkgIncompleteError` kẹt ở `NEW`; `serve_pkg` gọi SQLite đồng bộ trên event loop) và 7 mục nhỏ.
+- **Bước tiếp theo**: đưa `docs/REVIEW.md` cho Claude Sonnet 5.5 sửa theo thứ tự ưu tiên rồi chạy lại `pytest` trước khi sang T9 trên PS5 thật.
 
 ---
 
