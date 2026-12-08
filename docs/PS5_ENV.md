@@ -27,9 +27,14 @@ Ghi chú:
 | :-- | :-- |
 | Firmware | 10.40 |
 | Phiên bản etaHEN | |
-| IP PS5 / IP PC | PC: `192.168.61.102` (Wi-Fi). PS5: |
+| IP PS5 / IP PC | PC dùng Wi-Fi; PS5 phải cùng dải mạng (không ghi IP cụ thể vào repo) |
 | Kết nối PS5 | dây LAN / Wi-Fi? |
 | DPI v1 (TCP 9090) | |
 | DPI v2 (HTTP 12800) | |
 | Endpoint gửi lệnh DPI v2 | |
 | Kiểm tra an toàn (auto-update OFF, Rest Mode OFF, chặn internet, không PSN) | |
+
+### Lần dò 2026-12-08
+- Card Ethernet của PC đang ngắt → PS5 không nối dây trực tiếp với PC.
+- Thử kết nối TCP tới cổng 9090/12800 trên toàn dải Wi-Fi của PC: **không máy nào mở** → lúc đó etaHEN/DPI chưa chạy
+  (PS5 tắt, chưa chạy exploit, hoặc PS5 ở mạng khác).
