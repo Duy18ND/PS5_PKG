@@ -9,9 +9,26 @@
 | T4 DPI + hàng đợi | ✅ Code xong (2026-12-08, Claude Opus 5.5) | 294 test pass; v1 đầy đủ; v2 chờ T0 điền endpoint vào config |
 | T5 Catalog + watcher + API | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 242 test pass; đã chạy thử đầu-cuối |
 | T6 Web UI | ⬜ | |
-| T7 Send To | ⬜ | |
+| T7 Send To | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 10 test mới; đã thử cài/gỡ shortcut thật |
 | T8 Review chéo | ⬜ | |
 | T9 Test PS5 thật | ⬜ | |
+
+---
+
+## T7 — Send To + run.bat
+
+**Đã làm**
+- `tools/send_to_ps5.py`: đưa 1 hay nhiều `.pkg` vào inbox — cùng ổ → hard link, khác ổ → copy;
+  ghi `.part` rồi đổi tên; không ghi đè (trùng tên khác nội dung → `game (2).pkg`); đã có → bỏ qua;
+  chạy bằng pythonw, báo kết quả bằng hộp thoại; báo nếu tool chưa chạy (file vẫn được xử lý khi mở).
+- `tools/install_sendto.ps1` / `uninstall_sendto.ps1`: tạo/gỡ "PS5 PKG Hub" trong `shell:sendto`.
+- `run.bat`: kiểm tra `.venv` + `config.toml`, khởi động tool, tự mở trình duyệt đúng cổng.
+
+**Test**: 10 test mới (`test_send_to.py`). Đã chạy thật install → kiểm tra shortcut trỏ đúng
+`pythonw.exe` + script → uninstall.
+
+**Lưu ý**: lúc làm T7, các file T6 (`web/static/app.js`, `style.css`, `index.html`, `tests/test_web_ui.py`)
+có trong thư mục nhưng **chưa commit** (lần chạy T6 bị dừng giữa chừng) — chưa review, không nằm trong commit T7.
 
 ---
 

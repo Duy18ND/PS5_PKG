@@ -38,6 +38,21 @@ Mở trình duyệt: <http://127.0.0.1:8000>. Dừng: `Ctrl+C`.
   `[pkg_server] bind_host`.
 - Windows Firewall có thể hỏi quyền cho Python khi chạy lần đầu: chỉ cho phép **Private network**.
 
+## Dùng hằng ngày
+
+- **Khởi động**: bấm đúp `run.bat` → tự mở <http://127.0.0.1:8000>. Đóng cửa sổ để tắt.
+- **Đưa game vào**: chép `.pkg` vào thư mục `inbox\`, kéo-thả lên giao diện web, hoặc chuột phải
+  file → **Send to → PS5 PKG Hub**.
+
+Cài menu Send to (một lần):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\install_sendto.ps1     # gỡ: tools\uninstall_sendto.ps1
+```
+
+Send to tạo **hard link** nếu file cùng ổ với inbox (tức thì, không tốn thêm dung lượng), khác ổ thì
+copy. Không bao giờ ghi đè file trong inbox. Windows 11: chuột phải → *Show more options* → *Send to*.
+
 ## Kết nối PS5 (DPI)
 
 ```powershell
