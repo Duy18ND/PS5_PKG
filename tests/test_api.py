@@ -94,14 +94,29 @@ def add_pkg(services: Services, name: str, data: bytes | None = None) -> int:
 # ---------------------------------------------------------------- without T4 (current state)
 
 
-def test_build_services_without_dpi(services: Services) -> None:
-    assert services.dpi is None and services.queue is None
-    assert "T4" in services.unavailable_reason
+def test_build_services_v2_not_configured(services: Services) -> None:
+    """Default config: DPI v2 without a submit endpoint → can ping, cannot install."""
+    assert services.dpi is not None and services.queue is None
+    assert "dpi_v2_submit_path" in services.unavailable_reason
 
 
-def test_status_without_dpi(services: Services) -> None:
+def test_status_when_install_unavailable(services: Services) -> None:
+    services.dpi = FakeDpi(online=True)  # never touch the network in tests
     body = client_for(services).get("/api/ps5/status").json()
-    assert body["dpi_available"] is False and body["online"] is None
+    assert body["dpi_available"] is True and body["online"] is True
+    assert body["install_available"] is False
+    assert "dpi_v2_submit_path" in body["install_unavailable_reason"]
+
+
+def test_build_services_v1_has_queue(tmp_path: Path, raw_config) -> None:
+    from ps5hub.config import parse_config
+
+    raw_config["ps5"]["dpi_mode"] = "v1"
+    cfg = parse_config(raw_config, base_dir=tmp_path)
+    cfg.ensure_dirs()
+    s = build_services(cfg, "192.168.1.10", with_watcher=False)
+    assert s.queue is not None and s.unavailable_reason is None
+    assert s.queue.url_for_token("abc") == "http://192.168.1.10:8800/pkg/abc"
 
 
 def test_install_without_queue_is_503(services: Services) -> None:

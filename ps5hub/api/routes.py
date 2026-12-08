@@ -147,8 +147,10 @@ def ps5_status(request: Request) -> dict[str, Any]:
         "dpi_mode": s.config.ps5.dpi_mode,
         "dpi_available": s.dpi is not None,
         "online": online,
+        "install_available": s.queue is not None,
+        "install_unavailable_reason": s.unavailable_reason,
         "message": (
-            s.unavailable_reason
+            "Chưa có DPI client"
             if online is None
             else ("PS5 sẵn sàng" if online else "Không kết nối được DPI — PS5 tắt hoặc chưa chạy exploit/etaHEN?")
         ),

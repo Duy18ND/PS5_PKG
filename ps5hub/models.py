@@ -46,7 +46,7 @@ ALLOWED_TRANSITIONS: dict[PackageStatus, frozenset[PackageStatus]] = {
     S.NEW: frozenset({S.PARSED, S.INVALID}),
     S.PARSED: frozenset({S.QUEUED, S.NEW}),
     S.INVALID: frozenset({S.NEW}),  # file changed on disk → re-parse
-    S.QUEUED: frozenset({S.SENDING, S.PARSED}),  # PARSED = cancelled by user
+    S.QUEUED: frozenset({S.SENDING, S.PARSED, S.FAILED}),  # PARSED = cancelled; FAILED = broke before sending
     S.SENDING: frozenset({S.SENT, S.FAILED}),
     # NEW from SENT/INSTALLED_VERIFIED = the file was replaced on disk → treat as a new package.
     S.SENT: frozenset({S.QUEUED, S.INSTALLED_VERIFIED, S.NEW}),  # QUEUED = user re-installs

@@ -61,9 +61,9 @@ ps5hub/
   pkg/sfo.py           parse_sfo                                         [T2]
   server/pkg_server.py create_pkg_app (whitelist + Range), build_download_url [T3]
   dpi/base.py          DpiClient (ABC), DpiError, DpiUnavailable, ...    [T1 ✔ interface]
-  dpi/v1.py, v2.py     DpiV1Client, DpiV2Client                          [T4]
-  dpi/factory.py       create_dpi_client(config)                         [T4]
-  install_queue/core.py InstallQueue, QueueSnapshot, MissingBase        [T4; MissingBase ✔]
+  dpi/v1.py, v2.py     DpiV1Client, DpiV2Client                          [T4 ✔]
+  dpi/factory.py       create_dpi_client(config)                         [T4 ✔]
+  install_queue/core.py InstallQueue, QueueSnapshot, MissingBase        [T4 ✔]
   catalog/store.py     Catalog (SQLite), TitleGroup, DuplicatePackage    [T5 ✔]
   watcher/inbox.py     InboxWatcher (polling + kiểm tra khóa file)       [T5 ✔]
   ingest.py            Ingestor: file sẵn sàng → parse → catalog         [T5 ✔]
@@ -139,31 +139,44 @@ Route: `GET/HEAD /pkg/{token}` và `/pkg/{token}/{filename}` (filename chỉ đ�
 Token hợp lệ: `[A-Za-z0-9_-]{16,128}`. Resolver phải trả file `.pkg`, nếu không → 404.
 Whitelist dùng `config.pkg_server.is_allowed(client_ip)`. Token → đường dẫn **chỉ** qua resolver.
 
-### 5.3 `dpi` (T4)
+### 5.3 `dpi` (T4 ✔)
 ```python
 class DpiClient(ABC):
     mode: ClassVar[str]                       # "v1" | "v2"
-    def __init__(self, host, port, timeout)
-    def ping(self) -> bool                    # không raise khi PS5 offline
-    def submit_install(self, url) -> SubmitResult   # raise DpiUnavailable | DpiProtocolError
-    def get_status(self) -> DpiStatus | None  # mặc định None
-create_dpi_client(config) -> DpiClient
+    def ping(self) -> bool                    # TCP connect tới cổng DPI, không gửi lệnh; không raise
+    def submit_install(self, url) -> SubmitResult
+        # raise DpiUnavailable(sent=bool) | DpiProtocolError | DpiNotConfigured
+create_dpi_client(config) -> DpiV1Client | DpiV2Client
 ```
-Client **đồng bộ** (socket có timeout), chỉ được gọi từ worker của hàng đợi.
-DPI v1: TCP 9090, JSON `{"type":"direct","url":...}` → ví dụ `{"res":"0"}`.
-DPI v2: HTTP 12800, `/ping`; **endpoint gửi URL: CẦN XÁC MINH** từ `docs/PS5_ENV.md` (T0).
+- Client **đồng bộ**, chỉ worker của hàng đợi gọi `submit_install` (API chỉ gọi `ping`, có cache 3 s).
+- `DpiUnavailable.sent`: `False` = lỗi trước khi lệnh rời PC (kết nối bị từ chối) → được thử lại 1 lần;
+  `True` = lệnh có thể đã tới PS5 (timeout chờ trả lời…) → **không bao giờ** tự gửi lại (tránh cài 2 lần).
+- **v1** (`dpi/v1.py`): TCP 9090, gửi `{"type":"direct","url":...}`, đọc tới khi đủ 1 object JSON /
+  kết nối đóng / timeout. `res` = 0 (chuỗi hoặc số) → nhận; khác → từ chối; không phải JSON → lỗi giao thức.
+- **v2** (`dpi/v2.py`): request gửi URL **lấy từ config** `ps5.dpi_v2_submit_{path,method,body,content_type}`
+  (người dùng chép từ request thật ở T0). `{url}` được escape theo kiểu body (JSON / form / URL-encode
+  trong path). Chưa cấu hình → `DpiNotConfigured`, và `build_services` không tạo hàng đợi (API cài → 503
+  kèm hướng dẫn). HTTP 2xx = nhận, 4xx/5xx = từ chối. **CẦN XÁC MINH**: DPI v2 có báo lỗi trong body 2xx không.
 
-### 5.4 `install_queue` (T4)
+### 5.4 `install_queue` (T4 ✔)
 ```python
-InstallQueue(catalog, dpi, url_for_token: Callable[[str], str], min_gap_seconds)
+InstallQueue(catalog, dpi, url_for_token, min_gap_seconds, retry_delay_seconds=3.0)
   start() / stop()
-  enqueue(package_id, confirm_missing_base=False)
-  enqueue_title(title_id)
-  cancel(package_id) / pause(reason=None) / resume()
+  enqueue(package_id, confirm_missing_base=False)   # raise MissingBase | InvalidTransition | PackageNotFound
+  enqueue_title(title_id) -> list[int]              # mọi gói PARSED/FAILED của game, tự xác nhận thiếu base
+  cancel(package_id)                                # 409 nếu đang SENDING
+  pause(reason=None) / resume()
   snapshot() -> QueueSnapshot(running, paused, pause_reason, current_package_id, pending_package_ids)
 ```
-1 worker thread; ping trước mỗi job (fail → pause "PS5 chưa sẵn sàng"); thứ tự base → update
-(app_ver tăng) → dlc; nghỉ ≥ `min_gap_seconds` giữa 2 lần gửi; retry tự động tối đa 1 lần.
+- 1 worker thread → tối đa 1 gói SENDING (có test 6 thread enqueue đồng thời: `max_in_flight == 1`).
+- Thứ tự: FIFO giữa các game; trong cùng `title_id` chọn gói có `install_sort_key` nhỏ nhất
+  (base → update theo app_ver → dlc), dù người dùng bấm theo thứ tự nào.
+- Mỗi job: file còn không → ping → SENDING → submit → SENT / FAILED. Nghỉ ≥ `min_gap_seconds` giữa 2 lần gửi.
+- PS5 offline lúc ping → job quay lại đầu hàng, hàng đợi **tạm dừng**, chờ người dùng bấm Tiếp tục.
+- Mất kết nối khi gửi / DPI chưa cấu hình → gói FAILED và hàng đợi **tạm dừng trước** (không đốt các
+  gói còn lại). DPI từ chối 1 gói → gói đó FAILED, hàng đợi chạy tiếp.
+- Khởi động: SENDING (app tắt giữa chừng) → FAILED "kiểm tra trên PS5 trước khi cài lại";
+  QUEUED → nạp lại và hàng đợi **khởi động ở trạng thái tạm dừng**.
 
 ### 5.5 `catalog` (T5 ✔)
 ```python
@@ -286,9 +299,14 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 | D9 | Icon lưu theo id gói | content_id là dữ liệu không tin cậy, không dùng làm tên file |
 | D10 | SENT/INSTALLED_VERIFIED → NEW khi file bị thay | File mới cùng tên phải được đọc lại |
 | D11 | Guard Host/Origin + whitelist IP là middleware ASGI thuần | BaseHTTPMiddleware cản trở stream lớn |
+| D12 | DPI v2: request gửi URL cấu hình được thay vì viết cứng | Endpoint chưa xác minh (T0) — không đoán |
+| D13 | Ping DPI = TCP connect, không gọi HTTP/gửi JSON | Không giả định endpoint `/ping`; không gửi lệnh khi chỉ kiểm tra |
+| D14 | Thêm chuyển `QUEUED → FAILED` | Gói hỏng trước khi gửi (file bị xóa) |
+| D15 | Không tự gửi lại khi lệnh có thể đã tới PS5 | Tránh cài 2 lần một gói |
 
 ## 10. Câu hỏi mở
 
-- Endpoint + body gửi URL của **DPI v2** (chờ T0).
+- Endpoint + body gửi URL của **DPI v2** (chờ T0 → điền `ps5.dpi_v2_submit_*` trong config.toml).
+- DPI v1 chịu được kết nối TCP rỗng (ping) không; ý nghĩa các mã `res` khác 0.
 - `package_size` @0x430 có đúng bằng kích thước file PKG PS4 thật không (T2 đã dùng, chờ file thật để xác minh).
 - DPI có báo tiến trình cài không (`get_status`) — tùy phiên bản etaHEN.

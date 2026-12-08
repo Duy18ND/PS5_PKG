@@ -6,12 +6,52 @@
 | T1 Kiến trúc + khung | ✅ Xong (2026-12-08, Claude Opus 5.5) | 60 test pass. Repo: github.com/Duy18ND/PS5_PKG |
 | T2 Parser PKG | ✅ Xong (2026-12-08, Claude Opus 5.5) | 100 test pass; cần thử với 1 PKG **PS4** thật |
 | T3 Pkg server Range | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 158 test pass; đã thử curl trên uvicorn thật |
-| T4 DPI + hàng đợi | ⬜ | Cần T0 |
+| T4 DPI + hàng đợi | ✅ Code xong (2026-12-08, Claude Opus 5.5) | 294 test pass; v1 đầy đủ; v2 chờ T0 điền endpoint vào config |
 | T5 Catalog + watcher + API | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 242 test pass; đã chạy thử đầu-cuối |
 | T6 Web UI | ⬜ | |
 | T7 Send To | ⬜ | |
 | T8 Review chéo | ⬜ | |
 | T9 Test PS5 thật | ⬜ | |
+
+---
+
+## T4 — Adapter DPI + hàng đợi cài
+
+**Bối cảnh**: chưa có `docs/PS5_ENV.md` (T0) → endpoint gửi URL của DPI v2 chưa biết. Không đoán:
+v2 được làm **cấu hình được**, v1 làm đầy đủ theo giao thức đã biết.
+
+**Đã làm**
+- `dpi/v1.py`: TCP JSON `{"type":"direct","url":...}`, đọc phản hồi chịu được trả về từng mảnh / có
+  xuống dòng / `res` là số hoặc chuỗi.
+- `dpi/v2.py`: HTTP theo `ps5.dpi_v2_submit_{path,method,body,content_type}` trong config.toml; `{url}`
+  escape đúng kiểu (JSON / form / query). Chưa cấu hình → không tạo hàng đợi, API cài trả 503 kèm hướng dẫn.
+- Ping cả 2 bản = TCP connect (không gửi lệnh, không giả định `/ping`).
+- `DpiUnavailable.sent`: chỉ tự thử lại (tối đa 1 lần) khi lệnh **chắc chắn chưa tới PS5**.
+- `install_queue/core.py`: 1 worker; thứ tự base → update → dlc trong cùng game; khoảng nghỉ giữa
+  2 lệnh; PS5 offline → giữ gói, tạm dừng; mất kết nối khi gửi → FAILED + tạm dừng **trước khi** lấy gói
+  kế tiếp; mở lại app → SENDING thành FAILED, QUEUED nạp lại nhưng **tạm dừng** chờ người dùng.
+- `tools/send_test.py`: mặc định chỉ ping; `--url ...` in lệnh sẽ gửi; `--url ... --yes` mới gửi thật;
+  chỉ nhận URL `http://` tới IP LAN.
+- `services.py`: luôn tạo DPI client (để ping); chỉ tạo hàng đợi khi gửi được lệnh. `/api/ps5/status`
+  thêm `install_available` + `install_unavailable_reason`.
+
+**Lỗi tìm thấy khi viết test & đã sửa**
+- Gói `enqueue` trước `start()` bị bước khôi phục nạp **lần 2** (trùng trong hàng đợi).
+- Race: gói FAILED được ghi trước khi hàng đợi tạm dừng → worker có thể kịp lấy gói kế tiếp và gửi tiếp
+  khi PS5 đang mất kết nối. Giờ tạm dừng **trước**.
+
+**Test**: 294 pass (51 test mới: `test_dpi.py` với server TCP/HTTP giả, `test_install_queue.py`);
+chạy lặp 5 lần không chập chờn.
+
+**Chạy thử đầu-cuối** với PS5 giả (DPI v1 nhận lệnh rồi tải thật qua Range): `send_test.py` báo đúng
+khi PS5 tắt; bấm cài cả game → base gửi trước update, cách ≥ 1 s; file PS5 giả tải về trùng SHA-256
+với file gốc; trạng thái SENT, log `{"res":"0"}`.
+
+**CẦN LÀM VỚI PS5 THẬT (T0 → T9)**
+1. DPI v2: mở `http://<IP_PS5>:12800`, F12 → Network, cài thử 1 gói từ URL, chép method/path/body/
+   Content-Type vào `[ps5] dpi_v2_submit_*` trong config.toml. Hoặc dùng `dpi_mode = "v1"` nếu cổng 9090 mở.
+2. `tools\send_test.py` → ping OK; `--url <url LAN> --yes` → PS5 hiện tải trên thanh Downloads.
+3. Kiểm tra: DPI có cần URL đuôi `.pkg` không (nếu có: thêm tên file vào URL — `build_download_url(..., filename=)`).
 
 ---
 

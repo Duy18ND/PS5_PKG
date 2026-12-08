@@ -34,6 +34,23 @@ class Ps5Config:
     dpi_v1_port: int
     dpi_v2_port: int
     dpi_timeout: float
+    dpi_v2_submit: DpiV2Submit
+
+
+@dataclass(frozen=True)
+class DpiV2Submit:
+    """How to submit an install URL to etaHEN DPI v2. Copied by the user from the real request
+    (T0: browser DevTools → Network while installing from the DPI web UI). Empty path = not configured.
+    `{url}` in path/body is replaced by the download URL (escaped for the content type)."""
+
+    path: str
+    method: str
+    body: str
+    content_type: str
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.path)
 
 
 @dataclass(frozen=True)
@@ -137,6 +154,7 @@ def parse_config(raw: dict[str, Any], base_dir: Path) -> Config:
         dpi_v1_port=_port(ps5_raw, "ps5.dpi_v1_port", 9090),
         dpi_v2_port=_port(ps5_raw, "ps5.dpi_v2_port", 12800),
         dpi_timeout=_positive(ps5_raw, "ps5.dpi_timeout", 10.0),
+        dpi_v2_submit=_dpi_v2_submit(ps5_raw),
     )
 
     ui_raw = _section(raw, "ui")
@@ -186,6 +204,26 @@ def parse_config(raw: dict[str, Any], base_dir: Path) -> Config:
     watcher = WatcherConfig(stable_seconds=_positive(watcher_raw, "watcher.stable_seconds", 5.0))
 
     return Config(ps5=ps5, ui=ui, pkg_server=pkg_server, install=install, paths=paths, watcher=watcher)
+
+
+def _dpi_v2_submit(sec: dict[str, Any]) -> DpiV2Submit:
+    path = sec.get("dpi_v2_submit_path", "")
+    method = sec.get("dpi_v2_submit_method", "POST")
+    body = sec.get("dpi_v2_submit_body", '{"url": "{url}"}')
+    content_type = sec.get("dpi_v2_submit_content_type", "application/json")
+    for key, value in (("path", path), ("method", method), ("body", body), ("content_type", content_type)):
+        if not isinstance(value, str):
+            raise ConfigError(f"ps5.dpi_v2_submit_{key} phải là chuỗi.")
+    method = method.strip().upper()
+    if method not in ("GET", "POST"):
+        raise ConfigError("ps5.dpi_v2_submit_method chỉ nhận GET hoặc POST.")
+    path = path.strip()
+    if path:
+        if not path.startswith("/") or "://" in path or any(c.isspace() for c in path):
+            raise ConfigError("ps5.dpi_v2_submit_path phải là đường dẫn bắt đầu bằng '/', ví dụ \"/install\".")
+        if "{url}" not in path and (method == "GET" or "{url}" not in body):
+            raise ConfigError("ps5.dpi_v2_submit_path / _body phải chứa {url} để chèn URL tải gói.")
+    return DpiV2Submit(path=path, method=method, body=body, content_type=content_type.strip())
 
 
 # ---------------------------------------------------------------- field helpers

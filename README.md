@@ -3,7 +3,8 @@
 Tool chạy trên PC Windows: nhận file `.pkg` PS4, hiện danh mục game, gửi lệnh cài sang PS5
 (FW 10.40 + etaHEN DPI) qua mạng LAN. PS5 tự tải và cài — không cần USB, không tốn gấp đôi dung lượng.
 
-> Trạng thái: **T1 — khung dự án**. Chưa đọc pkg / chưa cài được. Xem [PROGRESS.md](PROGRESS.md).
+> Trạng thái: đọc pkg, danh mục, API, gửi lệnh cài qua DPI **v1** đã xong; DPI **v2** cần điền endpoint
+> (xem dưới); giao diện web (T6) chưa làm. Xem [PROGRESS.md](PROGRESS.md).
 
 ## Luật an toàn (đọc trước)
 
@@ -36,6 +37,17 @@ Mở trình duyệt: <http://127.0.0.1:8000>. Dừng: `Ctrl+C`.
 - Lỗi `không tìm được IP LAN của PC`: PC và PS5 chưa cùng mạng, hoặc ghi thẳng IP LAN của PC vào
   `[pkg_server] bind_host`.
 - Windows Firewall có thể hỏi quyền cho Python khi chạy lần đầu: chỉ cho phép **Private network**.
+
+## Kết nối PS5 (DPI)
+
+```powershell
+.venv\Scripts\python tools\send_test.py          # ping DPI theo config.toml
+```
+
+- **DPI v1** (`dpi_mode = "v1"`, cổng 9090): dùng được ngay.
+- **DPI v2** (`dpi_mode = "v2"`, cổng 12800): cần điền `dpi_v2_submit_path` / `_method` / `_body` /
+  `_content_type` trong `config.toml` — mở `http://<IP_PS5>:12800`, F12 → Network, cài thử 1 gói từ URL,
+  chép request vừa gửi. Chưa điền thì tool vẫn quản lý danh mục nhưng không gửi lệnh cài.
 
 ## Test
 

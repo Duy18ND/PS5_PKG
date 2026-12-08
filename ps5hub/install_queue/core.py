@@ -1,20 +1,37 @@
-"""TODO(T4). Contract:
+"""Install queue — the ONLY place that sends install commands to the PS5.
 
 - Exactly one worker thread → at most one package in SENDING, ever.
-- Before each job: dpi.ping(); on failure pause the queue with reason "PS5 chưa sẵn sàng".
-- Order within a title_id: PkgKind.install_order, then app_ver ascending.
-- Update/DLC without a base in the catalog → needs user confirmation (not auto-sent).
-- At least `config.install.min_gap_seconds` between two submits. At most 1 automatic retry.
-- Every status change goes through Catalog.set_status (which enforces ALLOWED_TRANSITIONS).
+- Before each job: dpi.ping(); offline → the job goes back to the front and the queue pauses
+  ("PS5 chưa sẵn sàng"). The user resumes when the PS5 is ready.
+- Order: FIFO across games; within one title_id the pending package with the lowest
+  install order (base → update by app_ver → dlc) goes first.
+- Update/DLC without a base in the catalog → MissingBase unless the user confirms.
+- At least `min_gap_seconds` between two submits.
+- Retry: at most 1 automatic retry, and ONLY if the command certainly did not reach the PS5
+  (connection refused before sending). A timeout after sending is never retried: the PS5 may be
+  installing already and a second command could install twice.
+- Losing the PS5 mid-queue, or DPI not configured → the package FAILS and the queue pauses, so the
+  remaining packages are not burned through.
+- After an app restart: SENDING → FAILED (unknown outcome); QUEUED → reloaded, queue starts PAUSED
+  so nothing is sent until the user presses resume.
 """
 
 from __future__ import annotations
 
+import logging
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ps5hub.catalog.store import Catalog
-from ps5hub.dpi.base import DpiClient
+from ps5hub.catalog.store import Catalog, PackageNotFound, install_sort_key
+from ps5hub.dpi.base import DpiClient, DpiNotConfigured, DpiProtocolError, DpiUnavailable
+from ps5hub.models import InvalidTransition, Package, PackageStatus, PkgKind, can_transition
+
+log = logging.getLogger("ps5hub.queue")
+
+S = PackageStatus
+OFFLINE_REASON = "PS5 chưa sẵn sàng — bật PS5, chạy exploit/etaHEN rồi bấm Tiếp tục"
 
 
 class MissingBase(Exception):
@@ -38,6 +55,13 @@ class QueueSnapshot:
     pending_package_ids: list[int] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class _Job:
+    package_id: int
+    title_id: str | None
+    sort_key: tuple[int, str, int]
+
+
 class InstallQueue:
     def __init__(
         self,
@@ -45,35 +69,244 @@ class InstallQueue:
         dpi: DpiClient,
         url_for_token: Callable[[str], str],
         min_gap_seconds: float,
+        retry_delay_seconds: float = 3.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.catalog = catalog
         self.dpi = dpi
         self.url_for_token = url_for_token
         self.min_gap_seconds = min_gap_seconds
+        self.retry_delay_seconds = retry_delay_seconds
+        self._clock = clock
+        self._cond = threading.Condition()
+        self._pending: list[_Job] = []
+        self._current: int | None = None
+        self._paused = False
+        self._pause_reason: str | None = None
+        self._stopping = False
+        self._last_submit: float | None = None
+        self._thread: threading.Thread | None = None
+
+    # ------------------------------------------------------------ lifecycle
 
     def start(self) -> None:
-        raise NotImplementedError("T4")
+        if self._thread is not None:
+            return
+        self._recover()
+        self._stopping = False
+        self._thread = threading.Thread(target=self._run, name="install-queue", daemon=True)
+        self._thread.start()
 
     def stop(self) -> None:
-        raise NotImplementedError("T4")
+        with self._cond:
+            self._stopping = True
+            self._cond.notify_all()
+        if self._thread is not None:
+            self._thread.join(timeout=self.dpi.timeout + 5)
+            self._thread = None
+
+    def _recover(self) -> None:
+        """Reload state left in the catalog by a previous run (the queue itself lives in RAM)."""
+        reloaded = 0
+        with self._cond:
+            known = {j.package_id for j in self._pending}
+            for pkg in self.catalog.list_all():
+                if pkg.status is S.SENDING:
+                    self.catalog.set_status(
+                        pkg.id, S.FAILED, "App bị tắt khi đang gửi lệnh — kiểm tra trên PS5 trước khi cài lại"
+                    )
+                    self.catalog.log(pkg.id, "recover", "failed", "SENDING lúc tắt app → FAILED")
+                elif pkg.status is S.QUEUED and pkg.id not in known:
+                    self._pending.append(_job_for(pkg))
+                    reloaded += 1
+            if reloaded:
+                self._paused = True
+                self._pause_reason = f"Mở lại app: còn {reloaded} gói trong hàng đợi — bấm Tiếp tục để cài"
+                log.info(self._pause_reason)
+
+    # ------------------------------------------------------------ public API
 
     def enqueue(self, package_id: int, confirm_missing_base: bool = False) -> None:
-        """Queue a PARSED/FAILED/SENT package. Raises MissingBase, models.InvalidTransition, PackageNotFound."""
-        raise NotImplementedError("T4")
+        """Queue a PARSED/FAILED/SENT package. Raises MissingBase, InvalidTransition, PackageNotFound."""
+        pkg = self.catalog.get(package_id)
+        if pkg is None:
+            raise PackageNotFound(package_id)
+        if not can_transition(pkg.status, S.QUEUED):
+            raise InvalidTransition(pkg.status, S.QUEUED)
+        if (
+            pkg.pkg_kind in (PkgKind.UPDATE, PkgKind.DLC)
+            and not confirm_missing_base
+            and not (pkg.title_id and self.catalog.has_base(pkg.title_id))
+        ):
+            raise MissingBase(package_id, pkg.title_id)
+        pkg = self.catalog.set_status(package_id, S.QUEUED)
+        self.catalog.log(package_id, "enqueue", "ok", pkg.path.name)
+        with self._cond:
+            self._pending.append(_job_for(pkg))
+            self._cond.notify_all()
 
-    def enqueue_title(self, title_id: str) -> None:
-        """Queue every PARSED package of a title in install order."""
-        raise NotImplementedError("T4")
+    def enqueue_title(self, title_id: str) -> list[int]:
+        """Queue every PARSED/FAILED package of a title, in install order. Returns the queued ids."""
+        queued = []
+        for pkg in self.catalog.list_title(title_id):
+            if pkg.status in (S.PARSED, S.FAILED):
+                self.enqueue(pkg.id, confirm_missing_base=True)
+                queued.append(pkg.id)
+        return queued
 
     def cancel(self, package_id: int) -> None:
         """Remove a not-yet-sent package from the queue (status back to PARSED)."""
-        raise NotImplementedError("T4")
+        with self._cond:
+            if self._current == package_id:
+                raise InvalidTransition(S.SENDING, S.PARSED)
+            self._pending = [j for j in self._pending if j.package_id != package_id]
+        self.catalog.set_status(package_id, S.PARSED)
+        self.catalog.log(package_id, "cancel", "ok")
 
     def pause(self, reason: str | None = None) -> None:
-        raise NotImplementedError("T4")
+        with self._cond:
+            self._paused = True
+            self._pause_reason = reason
+            self._cond.notify_all()
 
     def resume(self) -> None:
-        raise NotImplementedError("T4")
+        with self._cond:
+            self._paused = False
+            self._pause_reason = None
+            self._cond.notify_all()
 
     def snapshot(self) -> QueueSnapshot:
-        raise NotImplementedError("T4")
+        with self._cond:
+            return QueueSnapshot(
+                running=self._thread is not None and self._thread.is_alive(),
+                paused=self._paused,
+                pause_reason=self._pause_reason,
+                current_package_id=self._current,
+                pending_package_ids=[j.package_id for j in self._ordered_locked()],
+            )
+
+    # ------------------------------------------------------------ worker
+
+    def _ordered_locked(self) -> list[_Job]:
+        """Pending jobs in the order they will run."""
+        remaining = list(self._pending)
+        ordered = []
+        while remaining:
+            job = _next_job(remaining)
+            ordered.append(job)
+            remaining.remove(job)
+        return ordered
+
+    def _gap_remaining_locked(self) -> float:
+        if self._last_submit is None:
+            return 0.0
+        return max(0.0, self._last_submit + self.min_gap_seconds - self._clock())
+
+    def _run(self) -> None:
+        while True:
+            with self._cond:
+                while True:
+                    if self._stopping:
+                        return
+                    if self._paused or not self._pending:
+                        self._cond.wait()
+                        continue
+                    gap = self._gap_remaining_locked()
+                    if gap > 0:
+                        self._cond.wait(gap)
+                        continue
+                    break
+                job = _next_job(self._pending)
+                self._pending.remove(job)
+                self._current = job.package_id
+            try:
+                self._process(job)
+            except Exception:
+                log.exception("Lỗi không mong đợi khi xử lý gói #%d", job.package_id)
+                self._fail(job.package_id, "Lỗi nội bộ khi gửi lệnh cài (xem log)")
+            finally:
+                with self._cond:
+                    self._current = None
+                    self._cond.notify_all()
+
+    def _process(self, job: _Job) -> None:
+        pkg = self.catalog.get(job.package_id)
+        if pkg is None or pkg.status is not S.QUEUED:
+            return  # deleted or cancelled meanwhile
+        if not pkg.path.is_file():
+            self.catalog.set_status(pkg.id, S.FAILED, f"Không còn file {pkg.path.name}")
+            self.catalog.log(pkg.id, "install", "failed", "file missing")
+            return
+
+        if not self._safe_ping():
+            with self._cond:
+                self._pending.insert(0, job)
+                self._paused = True
+                self._pause_reason = OFFLINE_REASON
+            self.catalog.log(pkg.id, "install", "waiting", "PS5 offline → tạm dừng hàng đợi")
+            log.warning("PS5 không phản hồi — tạm dừng hàng đợi")
+            return
+
+        self.catalog.set_status(pkg.id, S.SENDING)
+        url = self.url_for_token(pkg.token)
+        log.info("Gửi lệnh cài #%d %s → %s", pkg.id, pkg.path.name, url)
+
+        for attempt in (1, 2):
+            try:
+                with self._cond:
+                    self._last_submit = self._clock()
+                result = self.dpi.submit_install(url)
+            except DpiUnavailable as exc:
+                if not exc.sent and attempt == 1 and self._sleep(self.retry_delay_seconds):
+                    log.info("Thử lại #%d (lệnh chưa tới PS5): %s", pkg.id, exc)
+                    continue
+                self._fail(pkg.id, str(exc), pause=OFFLINE_REASON if not exc.sent else "Mất kết nối PS5 khi đang gửi lệnh — kiểm tra PS5 rồi bấm Tiếp tục")
+                return
+            except DpiNotConfigured as exc:
+                self._fail(pkg.id, str(exc), pause=str(exc))
+                return
+            except DpiProtocolError as exc:
+                self._fail(pkg.id, str(exc))
+                return
+            break
+
+        if result.accepted:
+            self.catalog.set_status(pkg.id, S.SENT)
+            self.catalog.log(pkg.id, "install", "sent", f"{result.message} | {result.raw[:300]}")
+            log.info("PS5 đã nhận lệnh cài #%d %s", pkg.id, pkg.path.name)
+        else:
+            self._fail(pkg.id, result.message, raw=result.raw)
+
+    def _fail(self, package_id: int, message: str, pause: str | None = None, raw: str = "") -> None:
+        if pause:  # pause FIRST, so nothing else can be picked before the queue is stopped
+            self.pause(pause)
+        pkg = self.catalog.get(package_id)
+        if pkg is not None and pkg.status in (S.SENDING, S.QUEUED):
+            self.catalog.set_status(package_id, S.FAILED, message)
+        self.catalog.log(package_id, "install", "failed", f"{message} {raw[:300]}".strip())
+        log.warning("Cài #%d thất bại: %s", package_id, message)
+
+    def _safe_ping(self) -> bool:
+        try:
+            return bool(self.dpi.ping())
+        except Exception:
+            log.exception("DPI ping lỗi")
+            return False
+
+    def _sleep(self, seconds: float) -> bool:
+        """Interruptible sleep. False if the queue is stopping."""
+        with self._cond:
+            self._cond.wait_for(lambda: self._stopping, timeout=seconds)
+            return not self._stopping
+
+
+def _job_for(pkg: Package) -> _Job:
+    return _Job(package_id=pkg.id, title_id=pkg.title_id, sort_key=install_sort_key(pkg))
+
+
+def _next_job(pending: list[_Job]) -> _Job:
+    """FIFO across titles; within the first job's title, the lowest install order wins."""
+    first = pending[0]
+    if first.title_id is None:
+        return first
+    return min((j for j in pending if j.title_id == first.title_id), key=lambda j: j.sort_key)

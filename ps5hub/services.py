@@ -1,7 +1,7 @@
 """Builds and owns the long-lived pieces: catalog, DPI client, install queue, watcher, ingestor.
 
-The DPI client / install queue come from T4. Until they exist (or if they fail to build), the hub
-still runs: cataloging works, install endpoints answer 503.
+If installs cannot be sent yet (DPI v2 submit endpoint not configured), the hub still runs:
+cataloging works, the PS5 can be pinged, install endpoints answer 503 with the reason.
 """
 
 from __future__ import annotations
@@ -14,7 +14,9 @@ from pathlib import Path
 
 from ps5hub.catalog import Catalog
 from ps5hub.config import Config
+from ps5hub.dpi import create_dpi_client
 from ps5hub.ingest import Ingestor
+from ps5hub.install_queue import InstallQueue
 from ps5hub.models import SERVABLE_STATUSES
 from ps5hub.server.pkg_server import build_download_url
 from ps5hub.watcher import InboxWatcher
@@ -86,23 +88,23 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
     catalog = Catalog(config.paths.db_path, config.paths.icons_dir)
     catalog.init_schema()
 
-    dpi = queue = None
+    dpi = create_dpi_client(config)  # always built: /api/ps5/status can ping even if installs are off
+    queue = None
     reason = None
-    try:
-        from ps5hub.dpi import create_dpi_client
-        from ps5hub.install_queue import InstallQueue
-
-        dpi = create_dpi_client(config)
+    if config.ps5.dpi_mode == "v2" and not config.ps5.dpi_v2_submit.configured:
+        reason = (
+            "Chưa cấu hình cách gửi lệnh cài cho DPI v2 (ps5.dpi_v2_submit_path trong config.toml). "
+            "Làm T0: mở web UI DPI trên PS5, F12 → Network, bắt request cài gói rồi điền vào config — "
+            "hoặc dùng dpi_mode = \"v1\"."
+        )
+        log.warning(reason)
+    else:
         queue = InstallQueue(
             catalog=catalog,
             dpi=dpi,
             url_for_token=lambda t: build_download_url(pkg_host, config.pkg_server.port, t),
             min_gap_seconds=config.install.min_gap_seconds,
         )
-    except NotImplementedError as exc:
-        dpi = queue = None
-        reason = f"Chưa có trình gửi lệnh cài ({exc}) — đang chờ T4"
-        log.warning(reason)
 
     ingestor = Ingestor(catalog, queue=queue, auto_install=config.install.auto_install)
     watcher = (

@@ -75,6 +75,7 @@ Làm và ghi kết quả vào `docs/PS5_ENV.md`:
 - [ ] `Test-NetConnection <IP_PS5> -Port 9090` → True/False (→ DPI v1)
 - [ ] Cài thử bằng tay: `python -m http.server 8000` trong thư mục có `.pkg` → dán URL `http://<IP_PC>:8000/<file>.pkg` vào DPI → PS5 có tải & cài được không?
 - [ ] Nếu có thể: mở DevTools (F12 → Network) khi bấm cài trên Web UI DPI v2, **ghi lại request thật** (method, URL, body). Đây là thông tin vàng cho T4.
+      → Chép vào `config.toml`: `[ps5] dpi_v2_submit_path`, `dpi_v2_submit_method`, `dpi_v2_submit_body` (thay URL bằng `{url}`), `dpi_v2_submit_content_type`. Kiểm tra bằng `tools\send_test.py --url <url> --yes`.
 - [ ] An toàn: đã tắt auto-update, tắt Rest Mode, chặn domain Sony/chặn internet của PS5, không đăng nhập PSN.
 
 > Chưa xong T0 vẫn làm được T1–T3 (không cần PS5). **T4 bắt buộc cần kết quả T0.**

@@ -17,7 +17,19 @@ class DpiError(Exception):
 
 
 class DpiUnavailable(DpiError):
-    """PS5/DPI not reachable (connection refused, timeout) — usually: exploit/etaHEN not loaded."""
+    """PS5/DPI not reachable (connection refused, timeout) — usually: exploit/etaHEN not loaded.
+
+    `sent` tells whether the install command may have reached the PS5 before the failure. If True,
+    the caller must NOT retry automatically: the PS5 may already be installing the package.
+    """
+
+    def __init__(self, message: str, sent: bool = False) -> None:
+        super().__init__(message)
+        self.sent = sent
+
+
+class DpiNotConfigured(DpiError):
+    """The client cannot submit installs yet (e.g. DPI v2 endpoint not configured from T0)."""
 
 
 class DpiProtocolError(DpiError):

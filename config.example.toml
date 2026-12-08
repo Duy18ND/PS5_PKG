@@ -12,6 +12,15 @@ dpi_v2_port = 12800
 # Giây chờ tối đa khi gọi DPI.
 dpi_timeout = 10.0
 
+# DPI v2: cách gửi URL cài đặt — CẦN XÁC MINH, chép từ request thật (xem docs/PS5_ENV.md, T0):
+# mở http://<IP_PS5>:12800, F12 → tab Network, bấm cài 1 gói từ URL, xem request vừa gửi.
+# Để trống dpi_v2_submit_path = tool KHÔNG gửi lệnh cài v2 (chỉ kiểm tra kết nối).
+# {url} được thay bằng URL tải gói.
+dpi_v2_submit_path = ""
+dpi_v2_submit_method = "POST"
+dpi_v2_submit_body = '{"url": "{url}"}'
+dpi_v2_submit_content_type = "application/json"
+
 [ui]
 # Giao diện web + API quản lý. CHỈ được là loopback: không máy nào khác trong LAN truy cập được.
 host = "127.0.0.1"
