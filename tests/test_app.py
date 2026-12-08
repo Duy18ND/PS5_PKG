@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from ps5hub import __version__
 from ps5hub.config import Config
 from ps5hub.main import create_ui_app
-from ps5hub.server.pkg_server import build_download_url, create_pkg_app
+from ps5hub.server.pkg_server import create_pkg_app
 
 LOCAL = "http://127.0.0.1:8000"
 
@@ -54,10 +54,6 @@ def test_same_origin_post_passes_guard(config: Config) -> None:
 
 def test_pkg_app_has_no_management_routes(config: Config) -> None:
     """The LAN-facing server must not expose docs/openapi/health or any API."""
-    client = TestClient(create_pkg_app(config, resolve_token=lambda t: None))
+    client = TestClient(create_pkg_app(config, resolve_token=lambda t: None), client=("192.168.1.50", 1))
     for path in ("/docs", "/openapi.json", "/redoc", "/health", "/api/games"):
         assert client.get(path).status_code == 404, path
-
-
-def test_build_download_url() -> None:
-    assert build_download_url("192.168.1.10", 8800, "abc") == "http://192.168.1.10:8800/pkg/abc"

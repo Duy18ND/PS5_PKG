@@ -125,12 +125,15 @@ Cách catalog (T5) xử lý lỗi:
 - `PkgParseError` khác (sai magic, PKG PS5 `\x7fFIH`, PARAM.SFO mã hóa, gói hỏng) → `INVALID`, lưu
   thông điệp lỗi vào `error` để hiện trên UI.
 
-### 5.2 `server` (T3)
+### 5.2 `server` (T3 ✔)
 ```python
 class TokenResolver(Protocol): def __call__(self, token: str) -> Path | None
 create_pkg_app(config: Config, resolve_token: TokenResolver) -> FastAPI
-build_download_url(host: str, port: int, token: str) -> str
+build_download_url(host: str, port: int, token: str, filename: str | None = None) -> str
+parse_range(header: str | None, size: int) -> ByteRange | None   # raise RangeNotSatisfiable
 ```
+Route: `GET/HEAD /pkg/{token}` và `/pkg/{token}/{filename}` (filename chỉ để hiển thị).
+Token hợp lệ: `[A-Za-z0-9_-]{16,128}`. Resolver phải trả file `.pkg`, nếu không → 404.
 Whitelist dùng `config.pkg_server.is_allowed(client_ip)`. Token → đường dẫn **chỉ** qua resolver.
 
 ### 5.3 `dpi` (T4)

@@ -5,13 +5,41 @@
 | T0 Kiểm tra PS5 | ⏳ Chờ người dùng | Ghi kết quả vào `docs/PS5_ENV.md` — **T4 cần** |
 | T1 Kiến trúc + khung | ✅ Xong (2026-12-08, Claude Opus 5.5) | 60 test pass. Repo: github.com/Duy18ND/PS5_PKG |
 | T2 Parser PKG | ✅ Xong (2026-12-08, Claude Opus 5.5) | 100 test pass; cần thử với 1 PKG **PS4** thật |
-| T3 Pkg server Range | ⬜ | |
+| T3 Pkg server Range | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 158 test pass; đã thử curl trên uvicorn thật |
 | T4 DPI + hàng đợi | ⬜ | Cần T0 |
 | T5 Catalog + watcher + API | ⬜ | |
 | T6 Web UI | ⬜ | |
 | T7 Send To | ⬜ | |
 | T8 Review chéo | ⬜ | |
 | T9 Test PS5 thật | ⬜ | |
+
+---
+
+## T3 — Pkg server hỗ trợ Range
+
+**Đã làm** (`ps5hub/server/pkg_server.py`)
+- `GET/HEAD /pkg/{token}` và `/pkg/{token}/{tên-tùy-ý}` (tên chỉ để URL kết thúc bằng `.pkg`, server
+  bỏ qua — **CẦN XÁC MINH** DPI có cần URL đuôi `.pkg` không; `build_download_url(..., filename=)` hỗ trợ cả 2).
+- Range 1 đoạn: `a-b`, `a-`, `-n` → 206 + `Content-Range`; ngoài file → 416 `bytes */size`; header sai
+  cú pháp / nhiều đoạn / đơn vị khác → bỏ qua, trả 200 cả file (đúng RFC 9110). `If-Range` + `ETag`
+  (size+mtime): file đổi giữa 2 lần tải tiếp → trả lại cả file thay vì ghép sai dữ liệu.
+- Stream khối 1 MB. Response riêng `_FileStreamResponse` **luôn đóng file** khi client ngắt giữa chừng
+  (Starlette mặc định không đóng → giữ handle, Windows không xóa/di chuyển được file).
+- Whitelist IP bằng middleware ASGI thuần: `config.pkg_server.is_allowed`, chuẩn hóa IPv4-mapped IPv6
+  (`::ffff:192.168.1.50`). IP lạ → 403 cho **mọi** đường dẫn + log cảnh báo.
+- Token phải khớp `[A-Za-z0-9_-]{16,128}` mới được đưa vào resolver; resolver trả file không phải `.pkg`,
+  thư mục, hoặc file đã bị xóa → 404. Chỉ GET/HEAD (POST/DELETE → 405).
+- Log mỗi request: IP, range, byte thực gửi, hoàn tất hay ngắt giữa chừng.
+
+**Test**: 158 pass (58 test mới trong `test_pkg_server.py`).
+
+**Kiểm tra thật** (uvicorn + curl, file 50 MB): `curl -r 0-99` = 100 byte; HEAD đúng
+`Content-Length`; tải cả file trùng SHA-256; tải tiếp (`-r 0-19999999` rồi `-C 20000000`) ghép đúng
+byte-for-byte; ngắt giữa chừng → log "đã gửi 2,097,152/50,000,000 byte (ngắt giữa chừng)".
+
+**Lưu ý cho T5**: thay `resolve_token=lambda token: None` trong `main.serve` bằng
+`lambda t: (p := catalog.get_by_token(t)) and p.path`; token tạo bằng `secrets.token_urlsafe(24)`
+(32 ký tự, khớp regex).
 
 ---
 
