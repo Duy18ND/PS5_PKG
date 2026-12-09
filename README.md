@@ -2,11 +2,13 @@
 
 Tool Windows giúp quản lý file `.pkg` (PS4) trên PC và cài trực tiếp sang **PS5 (FW 10.40 + etaHEN DPI)** qua mạng LAN — **không cần USB, không tốn gấp đôi dung lượng, 100% offline nội bộ**.
 
+**👉 [Tải PS5PKGHub.exe (bản mới nhất)](https://github.com/Duy18ND/PS5_PKG/releases/latest/download/PS5PKGHub.exe)** · **[Trang Releases & SHA-256](https://github.com/Duy18ND/PS5_PKG/releases)**
+
 ![Giao diện PS5 PKG Hub](docs/images/02-catalog-games.png)
 
 ## Dùng nhanh (3 bước)
 
-1. **Tải app:** lấy `PS5PKGHub.exe` ở mục **Releases** (hoặc tự build: `packaging\build_exe.bat`), đặt vào một thư mục riêng.
+1. **Tải app:** tải [`PS5PKGHub.exe`](https://github.com/Duy18ND/PS5_PKG/releases/latest) ở trang [Releases](https://github.com/Duy18ND/PS5_PKG/releases) (hoặc tự build: `packaging\build_exe.bat`), đặt vào một thư mục riêng.
 2. **Cấu hình lần đầu:** mở `PS5PKGHub.exe` → điền IP LAN của PS5 vào `config.toml` → mở Windows Firewall cổng `8800` cho IP PS5 *(xem [Hướng dẫn chi tiết](docs/HUONG_DAN_SU_DUNG.md#34-mở-windows-firewall-chỉ-cho-ps5-bắt-buộc))*.
 3. **Cài game:** bật **etaHEN** trên PS5 → kéo-thả `.pkg` vào app → bấm **Cài lên PS5** → chờ PS5 tải xong và mở game ngay trên màn hình chính PS5.
 
