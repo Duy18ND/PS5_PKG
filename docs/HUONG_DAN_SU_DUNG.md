@@ -124,7 +124,11 @@ Set-NetConnectionProfile -InterfaceAlias "Ethernet 2" -NetworkCategory Public
    - **Cách B (`run.bat`)**: một **cửa sổ đen** hiện ra = tool đang chạy, **đừng đóng** khi còn dùng; trình
      duyệt tự mở <http://127.0.0.1:8000>.
 3. Lần đầu mỗi phiên: tick đủ 5 mục trong hộp **"Kiểm tra an toàn trước khi dùng PS5"**.
-4. Góc trên phải phải hiện **"PS5 sẵn sàng"**. Nếu không → xem mục 5.
+4. Góc trên phải phải hiện **"PS5 Online"** (màu xanh). Nếu là **"PS5 Offline"** (màu đỏ) → xem mục 5.
+   > Hộp kiểm tra an toàn chỉ là **tự xác nhận**: tool không tự kiểm tra được Auto-Update, Rest Mode,
+   > chặn internet hay PSN — tick bừa thì tool **không** báo gì, nên hãy làm thật. Riêng mục "đã chạy
+   > exploit/etaHEN" thì tool có tự kiểm tra: PS5 chưa hack thì góc trên hiện **"PS5 Offline"**, và trước mỗi
+   > lệnh cài tool đều hỏi lại DPI — không có DPI thì **không gửi gì** sang PS5, hàng đợi tự tạm dừng.
 5. **Đưa file `.pkg` vào** (chọn 1 cách):
    - bấm **Chọn file .pkg**, hoặc kéo-thả file vào cửa sổ (nhiều file sẽ tải lên lần lượt), hoặc
    - chuột phải file → *Show more options* → **Send to → PS5 PKG Hub** (cách B), hoặc
@@ -170,7 +174,7 @@ không trả lời sau 10s"** và **tạm dừng hàng đợi**, trong khi PS5 *
 | Hộp thoại (cách A) hoặc cửa sổ đen (cách B) báo **"Lỗi cấu hình: …"** | sửa theo dòng lỗi (thường là IP PS5 sai hoặc không phải IP LAN) |
 | App báo **"Cổng 8000 đang bận"** | tool đang chạy ở chỗ khác (cửa sổ app khác hoặc `run.bat`) → đóng bản đó |
 | **"Không tìm được IP LAN của PC"** | PC và PS5 chưa cùng mạng: kiểm tra dây LAN / IP tĩnh mục 2.3 |
-| Góc trên báo **"Không kết nối được DPI — PS5 tắt hoặc chưa chạy exploit/etaHEN?"** | PS5 chưa nạp etaHEN, DPI chưa bật, hoặc sai IP. Kiểm tra: `.venv\Scripts\python tools\send_test.py` |
+| Góc trên báo **"PS5 Offline"** (rê chuột vào: "Không kết nối được DPI — PS5 tắt hoặc chưa chạy exploit/etaHEN?") | PS5 chưa nạp etaHEN, DPI chưa bật, hoặc sai IP. Kiểm tra: `.venv\Scripts\python tools\send_test.py` |
 | **"DPI v2 không trả lời sau 10s"** với gói **nhỏ**, PS5 không tải gì | Windows Firewall đang chặn → làm lại mục 2.4 |
 | **"DPI v2 không trả lời sau 10s"** với gói **lớn** | bình thường (mục 4) — xem PS5 |
 | **"DPI v2 từ chối (res=…)"** | PS5 từ chối gói (thiếu chỗ trống, gói lỗi, đã cài…) — xem thông báo trên PS5 |
