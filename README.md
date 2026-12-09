@@ -6,8 +6,10 @@ Tool chạy trên PC Windows: nhận file `.pkg` PS4, hiện danh mục game, g�
 > Trạng thái: T1–T8 xong; T0 xong (DPI v2 "Elf Arsenal" trên PS5 10.40 đã xác minh); T9 đã cài thật thành công
 > 1 pkg qua DPI v2; gói lớn: tool chờ PS5 tải xong và hiện %. Còn lại: thử 1 game 50 GB+ thật. Xem [PROGRESS.md](PROGRESS.md).
 >
-> **Người dùng mới: đọc [docs/HUONG_DAN_SU_DUNG.md](docs/HUONG_DAN_SU_DUNG.md).** Cách dễ nhất: tải
+> **Người dùng mới: đọc [docs/HUONG_DAN_SU_DUNG.md](docs/HUONG_DAN_SU_DUNG.md) (có ảnh hướng dẫn từng bước & sơ đồ luồng).** Cách dễ nhất: tải
 > `PS5PKGHub.exe` ở trang Releases (app cửa sổ, không cần Python). Tự build: `packaging\build_exe.bat`.
+
+![Giao diện PS5 PKG Hub](docs/images/02-catalog-games.png)
 
 ## Luật an toàn (đọc trước)
 
