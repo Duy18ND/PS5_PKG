@@ -3,8 +3,10 @@
 Tool chạy trên PC Windows: nhận file `.pkg` PS4, hiện danh mục game, gửi lệnh cài sang PS5
 (FW 10.40 + etaHEN DPI) qua mạng LAN. PS5 tự tải và cài — không cần USB, không tốn gấp đôi dung lượng.
 
-> Trạng thái: đọc pkg, danh mục, API, Web UI (T6), Send To (T7), gửi lệnh cài qua DPI **v1** đã xong;
-> DPI **v2** cần điền endpoint (xem dưới); chờ review chéo (T8) và test PS5 thật (T9). Xem [PROGRESS.md](PROGRESS.md).
+> Trạng thái: T1–T8 xong; T0 xong (DPI v2 "Elf Arsenal" trên PS5 10.40 đã xác minh); T9 đã cài thật thành công
+> 1 pkg qua DPI v2. Còn lại: xử lý gói lớn (DPI v2 chỉ trả lời sau khi PS5 tải xong). Xem [PROGRESS.md](PROGRESS.md).
+>
+> **Người dùng mới: đọc [docs/HUONG_DAN_SU_DUNG.md](docs/HUONG_DAN_SU_DUNG.md).**
 
 ## Luật an toàn (đọc trước)
 
@@ -83,6 +85,7 @@ copy. Không bao giờ ghi đè file trong inbox. Windows 11: chuột phải →
 
 ## Tài liệu
 
+- [docs/HUONG_DAN_SU_DUNG.md](docs/HUONG_DAN_SU_DUNG.md) — hướng dẫn sử dụng từng bước
 - [PS5_1040_PROJECT_BRIEF.md](PS5_1040_PROJECT_BRIEF.md) — bối cảnh, kiến thức kỹ thuật
 - [PS5_AI_TASKS.md](PS5_AI_TASKS.md) — kế hoạch chia task T0–T9
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — kiến trúc, interface, state machine
