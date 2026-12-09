@@ -234,6 +234,7 @@ def test_stalled_download_fails_with_progress(setup, tmp_path: Path, monkeypatch
     _wait(lambda: catalog.get(a).status is S.FAILED)
     assert "PS5 đã tải 30%" in catalog.get(a).error
     assert q.snapshot().paused is True  # not burning through the rest of the queue
+    assert "ngừng tải giữa chừng" in q.snapshot().pause_reason
 
 
 def test_ps5_never_fetched_keeps_old_message(tmp_path: Path) -> None:
@@ -349,3 +350,36 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def test_reinstall_does_not_show_previous_progress(tmp_path: Path) -> None:
+    """Regression (demo 2026-12-09): the UI showed "PS5 tải 100%" from the previous install."""
+    catalog = Catalog(tmp_path / "db.sqlite3", tmp_path / "icons")
+    catalog.init_schema()
+    tracker = DownloadTracker()
+    seen: list[object] = []
+
+    class Dpi:
+        timeout = 1.0
+
+        def ping(self) -> bool:
+            seen.append(("ping", tracker.progress(token)))
+            return True
+
+        def submit_install(self, url, keep_waiting=None):
+            seen.append(("submit", tracker.progress(token)))
+            return SubmitResult(True, "ok", '{"res":"0"}')
+
+    pid = _add(catalog, tmp_path)
+    token = catalog.get(pid).token
+    tracker.stream_started(token, 1000)
+    tracker.bytes_sent(token, 0, 1000)  # previous install: 100%
+    tracker.stream_ended(token)
+    q = InstallQueue(catalog, Dpi(), url_for_token=lambda t: f"http://pc/pkg/{t}", min_gap_seconds=0, downloads=tracker)
+    q.start()
+    try:
+        q.enqueue(pid)
+        _wait(lambda: catalog.get(pid).status is S.SENT)
+    finally:
+        q.stop()
+    assert seen == [("ping", None), ("submit", None)]  # cleared before the PS5 is even pinged

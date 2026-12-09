@@ -254,6 +254,9 @@ class InstallQueue:
         pkg = self.catalog.get(job.package_id)
         if pkg is None or pkg.status is not S.QUEUED:
             return  # deleted or cancelled meanwhile
+        if self.downloads is not None:
+            # First thing, so /api/queue never shows the % of an earlier install of this package.
+            self.downloads.reset(pkg.token)
         if not pkg.path.is_file():
             self.catalog.set_status(pkg.id, S.FAILED, f"Không còn file {pkg.path.name}")
             self.catalog.log(pkg.id, "install", "failed", "file missing")
@@ -271,8 +274,6 @@ class InstallQueue:
         self.catalog.set_status(pkg.id, S.SENDING)
         url = self.url_for_token(pkg.token)
         log.info("Gửi lệnh cài #%d %s → %s", pkg.id, pkg.path.name, url)
-        if self.downloads is not None:
-            self.downloads.reset(pkg.token)  # progress below = this command only
 
         for attempt in (1, 2):
             try:
@@ -292,11 +293,13 @@ class InstallQueue:
                     log.info("Thử lại #%d (lệnh chưa tới PS5): %s", pkg.id, exc)
                     continue
                 message = self._download_failure_message(pkg.token) if exc.sent else None
-                self._fail(
-                    pkg.id,
-                    message or str(exc),
-                    pause=OFFLINE_REASON if not exc.sent else "Mất kết nối PS5 khi đang gửi lệnh — kiểm tra PS5 rồi bấm Tiếp tục",
-                )
+                if not exc.sent:
+                    pause = OFFLINE_REASON
+                elif message:
+                    pause = "PS5 ngừng tải giữa chừng — xem lý do ở gói bị lỗi, xử lý trên PS5 rồi bấm Tiếp tục"
+                else:
+                    pause = "Mất kết nối PS5 khi đang gửi lệnh — kiểm tra PS5 rồi bấm Tiếp tục"
+                self._fail(pkg.id, message or str(exc), pause=pause)
                 return
             except DpiNotConfigured as exc:
                 self._fail(pkg.id, str(exc), pause=str(exc))
@@ -335,7 +338,7 @@ class InstallQueue:
         progress = self.downloads.progress(token) if self.downloads is not None else None
         if progress is None:
             return None
-        pct = int(progress.fraction * 100)
+        pct = round(progress.fraction * 100)  # same rounding as the UI
         with self._cond:
             stopping = self._stopping
         if stopping:

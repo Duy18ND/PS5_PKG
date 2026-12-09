@@ -521,7 +521,10 @@
       qText.textContent = pendingN > 0 ? "Hàng đợi: Tạm dừng (" + pendingN + ")" : "Hàng đợi: Tạm dừng";
     } else if (q.current) {
       qPill.className = "pill pill--info pill--button";
-      qText.textContent = "Đang gửi (1/" + (1 + (q.pending ? q.pending.length : 0)) + ")";
+      const dlPct = downloadPercent(q.current);
+      qText.textContent =
+        (dlPct === null ? "Đang gửi" : "PS5 tải " + dlPct.toFixed(0) + "%") +
+        " (1/" + (1 + (q.pending ? q.pending.length : 0)) + ")";
     } else if (q.pending && q.pending.length > 0) {
       qPill.className = "pill pill--ok pill--button";
       qText.textContent = "Hàng đợi: Chờ (" + q.pending.length + ")";
@@ -661,6 +664,19 @@
     return wrap;
   }
 
+  // % of the package being sent that the PS5 has downloaded (null if it is not the one, or not started).
+  function downloadPercent(pkg) {
+    const q = state.queue;
+    if (!pkg || !q || !q.current || q.current.id !== pkg.id || !q.download) return null;
+    return Math.max(0, Math.min(100, Number(q.download.percent) || 0));
+  }
+
+  function sendingStatusMeta(pkg) {
+    if (pkg.status !== "sending") return null;
+    const pct = downloadPercent(pkg);
+    return pct === null ? null : { label: "PS5 tải " + pct.toFixed(0) + "%", cls: "badge--info" };
+  }
+
   function buildPackageRow(pkg, opts) {
     const isDuplicate =
       pkg.status === "invalid" && typeof pkg.error === "string" && pkg.error.toLowerCase().includes("trùng");
@@ -671,7 +687,7 @@
       ? { label: "Gói trùng", cls: "badge--warn" }
       : isIncomplete
         ? { label: "Thiếu dữ liệu", cls: "badge--warn" }
-        : STATUS_META[pkg.status] || { label: pkg.status || "?", cls: "badge--neutral" };
+        : sendingStatusMeta(pkg) || STATUS_META[pkg.status] || { label: pkg.status || "?", cls: "badge--neutral" };
     const kindLabel = KIND_LABELS[pkg.pkg_kind] || KIND_LABELS.unknown;
     const kindCls =
       pkg.pkg_kind === "base"
@@ -807,6 +823,8 @@
       isInstallAvailable(),
       Array.from(state.busyPackages).sort(),
       Array.from(state.busyTitles).sort(),
+      // "PS5 tải x%" badge of the package being sent (changes without the games list changing)
+      state.queue && state.queue.current ? [state.queue.current.id, downloadPercent(state.queue.current)] : null,
     ]);
     if (!force && renderKey === state.lastRenderKeys.games) return;
     state.lastRenderKeys.games = renderKey;
@@ -953,7 +971,7 @@
 
   function buildQueueItem(pkg, indexLabel, allowCancel) {
     const kindLabel = KIND_LABELS[pkg.pkg_kind] || KIND_LABELS.unknown;
-    const statusInfo = STATUS_META[pkg.status] || { label: pkg.status, cls: "badge--neutral" };
+    const statusInfo = sendingStatusMeta(pkg) || STATUS_META[pkg.status] || { label: pkg.status, cls: "badge--neutral" };
     const busy = state.busyPackages.has(pkg.id);
 
     const subNodes = [
@@ -1707,6 +1725,7 @@
       state.inFlight.queue = false;
       renderTopbar();
       renderQueue();
+      if (state.gamesLoaded) renderGames(); // cheap no-op unless the download % changed
     }
   }
 
