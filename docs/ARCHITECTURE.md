@@ -316,7 +316,12 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 
 ## 10. Câu hỏi mở
 
-- Endpoint + body gửi URL của **DPI v2** (chờ T0 → điền `ps5.dpi_v2_submit_*` trong config.toml).
+- ~~Endpoint DPI v2~~ → **đã xác minh** (Elf Arsenal DPI v2, 2026-12-09): `POST /api/install` `{"url": ...}` →
+  `{"res":"0"}`; cài thật thành công. PS5 thêm query `?product=…&serverIpAddr=…&r=…` vào URL (server bỏ qua),
+  đọc header 64 KB nhiều lần rồi tải song song các đoạn 16 MB bằng Range.
+- **DPI v2 chỉ trả lời sau khi PS5 tải xong file** (81 MB: ~2 s). Với gói 50 GB+, `dpi_timeout` 10 s sẽ
+  hết trước → gói bị báo FAILED + hàng đợi dừng dù PS5 vẫn đang tải. Cần sửa: coi "PS5 đã bắt đầu tải
+  token này" (pkg server thấy GET) là bằng chứng lệnh đã được nhận.
 - DPI v1 chịu được kết nối TCP rỗng (ping) không; ý nghĩa các mã `res` khác 0.
 - ~~`package_size` @0x430 = kích thước file thật~~ → **đã xác minh** trên fPKG homebrew thật (PS5-Xplorer.pkg, 2026-12-08); SFO/ICON không mã hóa. Còn chờ: 1 pkg game lớn 50 GB+.
 - DPI có báo tiến trình cài không (`get_status`) — tùy phiên bản etaHEN.

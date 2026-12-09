@@ -620,3 +620,28 @@ def test_check_config_resolves_pc_lan_ip(tmp_path: Path, capsys: pytest.CaptureF
     cfg.write_text('[ps5]\nip = "127.0.0.1"\n[ui]\nport = 18001\n[pkg_server]\nport = 18801\n', encoding="utf-8")
     main(["--config", str(cfg), "--check-config"])
     assert "PS5 tải file từ 127.0.0.1" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- T0: URL sent to DPI ends in .pkg
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("PS5-Xplorer.pkg", "PS5-Xplorer.pkg"), ("My Game (v1.05).PKG", "My_Game_v1.05.pkg"), ("Trò chơi.pkg", "Tr_ch_i.pkg"), ("..pkg", "game.pkg")],
+)
+def test_download_name_is_ascii_and_ends_in_pkg(name: str, expected: str) -> None:
+    from ps5hub.server.pkg_server import download_name
+
+    assert download_name(name) == expected
+
+
+def test_install_url_ends_with_pkg_name_and_is_served(services) -> None:
+    p = services.config.paths.inbox_dir / "My Game.pkg"
+    p.write_bytes(build_pkg(PkgSpec.game()))
+    services.ingestor.handle_ready(p)
+    pkg = services.catalog.get_by_path(p)
+    url = services.url_for_token(pkg.token)
+    assert url == f"http://192.168.1.10:8800/pkg/{pkg.token}/My_Game.pkg"
+    client = TestClient(create_pkg_app(services.config, services.resolve_token), client=("192.168.1.50", 1))
+    resp = client.get(url.split(":8800", 1)[1])
+    assert resp.status_code == 200 and resp.content == p.read_bytes()

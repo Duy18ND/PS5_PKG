@@ -2,7 +2,7 @@
 
 | Task | Trạng thái | Ghi chú |
 | :--- | :--- | :--- |
-| T0 Kiểm tra PS5 | ⏳ Đang làm (2026-12-08) | ✅ Parser đúng trên pkg PS4 thật (PS5-Xplorer.pkg); ⏳ chờ bật PS5 để dò DPI v1/v2 |
+| T0 Kiểm tra PS5 | ✅ Xong (2026-12-09, Claude Opus 5.5) | DPI v2 (Elf Arsenal) `POST /api/install`; parser đúng trên pkg thật; firewall PC phải mở cho PS5 — xem [docs/PS5_ENV.md](docs/PS5_ENV.md) |
 | T1 Kiến trúc + khung | ✅ Xong (2026-12-08, Claude Opus 5.5) | 60 test pass. Repo: github.com/Duy18ND/PS5_PKG |
 | T2 Parser PKG | ✅ Xong (2026-12-08, Claude Opus 5.5) | 100 test pass; đã đúng trên 1 fPKG PS4 thật (package_size @0x430, SFO, ICON) |
 | T3 Pkg server Range | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 158 test pass; đã thử curl trên uvicorn thật |
@@ -14,7 +14,7 @@
 | T8b Sửa theo review | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 18/19 mục đã sửa (MIN-07 chờ T9); 354 test pass |
 | T8c Review lại T8b | ✅ Xong (2026-12-08, Gemini) | 17/18 mục Đạt, 1 Đạt một phần (`SEC-02`); 5 lỗi mới/sót (0 nghiêm trọng, 2 trung bình, 3 nhỏ); 354 test pass |
 | T8d Sửa lỗi T8c | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | NEW-01 → NEW-05 đã sửa ([REVIEW §6](docs/REVIEW.md)); 368 test pass |
-| T9 Test PS5 thật | ⬜ | |
+| T9 Test PS5 thật | ⏳ Đang làm | ✅ Cài thật PS5-Xplorer.pkg (81 MB) qua tool, PS5 tải bằng Range; ⏳ chờ xác nhận trên màn hình PS5, gói lớn, Base+Update, rút dây |
 
 ---
 

@@ -270,6 +270,16 @@ def create_pkg_app(config: Config, resolve_token: TokenResolver) -> FastAPI:
     return app
 
 
+_URL_NAME_BAD = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def download_name(file_name: str) -> str:
+    """ASCII, URL-safe "<name>.pkg" for the cosmetic last URL segment (DPI v2 expects …/x.pkg)."""
+    stem = file_name[:-4] if file_name.lower().endswith(".pkg") else file_name
+    stem = _URL_NAME_BAD.sub("_", stem).strip("._")[:80] or "game"
+    return stem + ".pkg"
+
+
 def build_download_url(host: str, port: int, token: str, filename: str | None = None) -> str:
     """URL the PS5 will download from, e.g. http://192.168.1.10:8800/pkg/<token>[/<name>.pkg].
 

@@ -18,7 +18,7 @@ from ps5hub.dpi import create_dpi_client
 from ps5hub.ingest import Ingestor
 from ps5hub.install_queue import InstallQueue
 from ps5hub.models import SERVABLE_STATUSES
-from ps5hub.server.pkg_server import build_download_url
+from ps5hub.server.pkg_server import build_download_url, download_name
 from ps5hub.watcher import InboxWatcher
 
 log = logging.getLogger("ps5hub.services")
@@ -26,6 +26,18 @@ log = logging.getLogger("ps5hub.services")
 # Each ping is an empty TCP connection to DPI on the PS5 (CẦN XÁC MINH: how well DPI tolerates them),
 # so keep them rare: the UI polls every 15 s and answers are cached for 10 s.
 PING_CACHE_SECONDS = 10.0
+
+
+def download_url(catalog: Catalog, host: str, port: int, token: str) -> str:
+    """URL sent to DPI: http://<PC>:<port>/pkg/<token>/<name>.pkg.
+
+    The trailing "<name>.pkg" is cosmetic (the server only uses the token) but the real DPI v2 web UI
+    expects URLs ending in .pkg — the first real install attempt with a bare /pkg/<token> URL got no
+    reply and no download (2026-12-08).
+    """
+    pkg = catalog.get_by_token(token)
+    name = download_name(pkg.path.name) if pkg is not None else None
+    return build_download_url(host, port, token, filename=name)
 
 
 @dataclass
@@ -51,7 +63,7 @@ class Services:
         return pkg.path
 
     def url_for_token(self, token: str) -> str:
-        return build_download_url(self.pkg_host, self.config.pkg_server.port, token)
+        return download_url(self.catalog, self.pkg_host, self.config.pkg_server.port, token)
 
     # ------------------------------------------------------------ DPI status
 
@@ -118,7 +130,7 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
         queue = InstallQueue(
             catalog=catalog,
             dpi=dpi,
-            url_for_token=lambda t: build_download_url(pkg_host, config.pkg_server.port, t),
+            url_for_token=lambda t: download_url(catalog, pkg_host, config.pkg_server.port, t),
             min_gap_seconds=config.install.min_gap_seconds,
         )
 

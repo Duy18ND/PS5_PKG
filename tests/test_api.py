@@ -279,7 +279,7 @@ def test_resolve_token_only_for_valid_packages(services: Services) -> None:
     assert services.resolve_token(good.token) == good.path
     assert services.resolve_token(bad.token) is None  # INVALID never served
     assert services.resolve_token("nope") is None
-    assert services.url_for_token(good.token) == f"http://192.168.1.10:8800/pkg/{good.token}"
+    assert services.url_for_token(good.token) == f"http://192.168.1.10:8800/pkg/{good.token}/a.pkg"
 
 
 # ---------------------------------------------------------------- upload

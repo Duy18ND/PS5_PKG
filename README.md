@@ -36,7 +36,16 @@ Mở trình duyệt: <http://127.0.0.1:8000>. Dừng: `Ctrl+C`.
 - Lỗi `ps5.ip ... phải là IP LAN`: kiểm tra lại IP PS5 trong `config.toml`.
 - Lỗi `không tìm được IP LAN của PC`: PC và PS5 chưa cùng mạng, hoặc ghi thẳng IP LAN của PC vào
   `[pkg_server] bind_host`.
-- Windows Firewall có thể hỏi quyền cho Python khi chạy lần đầu: chỉ cho phép **Private network**.
+- **Windows Firewall** (bắt buộc kiểm tra — nếu sai, DPI nhận lệnh nhưng PS5 không tải được file):
+  - Mạng nối với PS5 phải là **Private**; Wi-Fi công cộng để **Public**.
+  - Nếu firewall đang bật *"Block all incoming connections, including those in the list of allowed apps"*
+    thì mọi rule cho phép đều bị bỏ qua → tắt mục đó cho **Private** (giữ nguyên cho Public).
+  - Thêm rule hẹp (PowerShell **admin**, thay IP):
+    ```powershell
+    New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction Inbound -Action Allow `
+      -Protocol TCP -LocalPort 8800 -RemoteAddress <IP_PS5> -Profile Private
+    ```
+    Gỡ: `Remove-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)"`.
 
 ## Dùng hằng ngày
 
@@ -63,6 +72,8 @@ copy. Không bao giờ ghi đè file trong inbox. Windows 11: chuột phải →
 - **DPI v2** (`dpi_mode = "v2"`, cổng 12800): cần điền `dpi_v2_submit_path` / `_method` / `_body` /
   `_content_type` trong `config.toml` — mở `http://<IP_PS5>:12800`, F12 → Network, cài thử 1 gói từ URL,
   chép request vừa gửi. Chưa điền thì tool vẫn quản lý danh mục nhưng không gửi lệnh cài.
+  - Đã chạy thật với **"Elf Arsenal — DPI v2"**: `dpi_v2_submit_path = "/api/install"`, method `POST`,
+    body `{"url": "{url}"}`, `application/json` (giá trị mặc định trong `config.example.toml`).
 
 ## Test
 
