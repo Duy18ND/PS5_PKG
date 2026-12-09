@@ -121,7 +121,7 @@
             </div>
           </div>
           <div class="dropzone__actions">
-            <input id="file-input" type="file" accept=".pkg" multiple hidden>
+            <input id="file-input" type="file" accept=".pkg" multiple hidden aria-label="Chọn file .pkg để tải lên">
             <button id="btn-pick-files" type="button" class="btn btn--primary btn--sm">Chọn file .pkg</button>
           </div>
         </div>
@@ -135,7 +135,7 @@
             <circle cx="11" cy="11" r="8"/>
             <line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
-          <input id="games-search" class="input search-wrap__input" type="search" placeholder="Tìm theo tên game, mã CUSA, tên file…" autocomplete="off">
+          <input id="games-search" class="input search-wrap__input" type="search" aria-label="Tìm game" placeholder="Tìm theo tên game, mã CUSA, tên file…" autocomplete="off">
         </div>
 
         <div class="filter-group" role="group" aria-label="Lọc trạng thái">
@@ -223,7 +223,7 @@
           <p class="panel-header__sub">Hiển thị tối đa 200 bản ghi gần nhất (mới nhất ở trên)</p>
         </div>
         <div class="panel-header__actions">
-          <input id="logs-search" class="input input--sm logs-search-input" type="search" placeholder="Tìm hành động, nội dung…" autocomplete="off">
+          <input id="logs-search" class="input input--sm logs-search-input" type="search" aria-label="Tìm trong nhật ký" placeholder="Tìm hành động, nội dung…" autocomplete="off">
           <select id="logs-result-filter" class="select select--sm" aria-label="Lọc theo kết quả">
             <option value="all">Tất cả kết quả</option>
             <option value="ok">Thành công (ok)</option>

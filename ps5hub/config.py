@@ -133,7 +133,7 @@ def load_config(path: Path | None = None) -> Config:
             "Copy config.example.toml thành config.toml rồi sửa IP PS5."
         )
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))  # NOSONAR - config path is chosen by the local user (--config), not by remote input
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path}: lỗi cú pháp TOML: {exc}") from exc
     return parse_config(raw, base_dir=path.resolve().parent)

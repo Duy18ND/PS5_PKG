@@ -391,7 +391,8 @@ class Catalog:
             self.icon_file(pkg.id).unlink(missing_ok=True)
 
 
-def _row_to_package(row: sqlite3.Row) -> Package:
+def _row_to_package(sql_row: sqlite3.Row) -> Package:
+    row = dict(sql_row)  # plain mapping: column name → value
     return Package(
         id=row["id"],
         path=Path(row["path"]),

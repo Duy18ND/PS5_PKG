@@ -14,9 +14,9 @@ from ps5hub.netutil import is_lan_address
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE_DIR = ROOT / "ps5hub"
-SCANNED_DIRS = (PACKAGE_DIR, ROOT / "tools")
+SCANNED_DIRS = (PACKAGE_DIR, ROOT / "tools", ROOT / "packaging")
 SCANNED_FILES = (ROOT / "run.bat", ROOT / "config.example.toml")
-SCANNED_SUFFIXES = {".py", ".html", ".js", ".css", ".json", ".toml", ".ps1", ".bat", ".cmd"}
+SCANNED_SUFFIXES = {".py", ".html", ".js", ".css", ".json", ".toml", ".ps1", ".bat", ".cmd", ".spec"}
 URL_RE = re.compile(r"""(?:https?|ftp|wss?)://([^/\s"'<>`)]+)""", re.IGNORECASE)
 # XML namespaces are identifiers, not requests.
 ALLOWED_HOSTS = {"localhost", "www.w3.org"}

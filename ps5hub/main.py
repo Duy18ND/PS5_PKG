@@ -173,18 +173,28 @@ def _stop_on_signals(servers: list[uvicorn.Server]) -> Iterator[None]:
             signal.signal(sig, old)
 
 
-async def serve(config: Config, pkg_host: str) -> None:
+def build_servers(config: Config, pkg_host: str, *, log_config: object = uvicorn.config.LOGGING_CONFIG):
+    """(ui_server, pkg_server), not started. Their `should_exit` stops them from any thread.
+
+    log_config=None: uvicorn logs through the root logger only (the windowed .exe has no console).
+    """
     services = build_services(config, pkg_host)
     ui_app = create_ui_app(config, services)
     pkg_app = create_pkg_app(config, resolve_token=services.resolve_token)
 
     ui_server = _ManagedServer(
-        uvicorn.Config(ui_app, host=config.ui.host, port=config.ui.port, log_level="info")
+        uvicorn.Config(ui_app, host=config.ui.host, port=config.ui.port, log_level="info", log_config=log_config)
     )
     pkg_server = _ManagedServer(
-        uvicorn.Config(pkg_app, host=pkg_host, port=config.pkg_server.port, log_level="info")
+        uvicorn.Config(
+            pkg_app, host=pkg_host, port=config.pkg_server.port, log_level="info", log_config=log_config
+        )
     )
+    return ui_server, pkg_server
 
+
+async def run_servers(config: Config, pkg_host: str, servers: tuple[uvicorn.Server, uvicorn.Server]) -> None:
+    ui_server, pkg_server = servers
     log.info("Giao diện: http://%s:%d  (chỉ máy này truy cập được)", config.ui.host, config.ui.port)
     log.info(
         "Pkg server: http://%s:%d  (chỉ cho phép: %s + 127.0.0.1)",
@@ -193,8 +203,13 @@ async def serve(config: Config, pkg_host: str) -> None:
         ", ".join(config.pkg_server.allowed_ips),
     )
 
-    with _stop_on_signals([ui_server, pkg_server]):
-        await asyncio.gather(ui_server.serve(), pkg_server.serve())
+    await asyncio.gather(ui_server.serve(), pkg_server.serve())
+
+
+async def serve(config: Config, pkg_host: str) -> None:
+    servers = build_servers(config, pkg_host)
+    with _stop_on_signals(list(servers)):
+        await run_servers(config, pkg_host, servers)
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ps5hub"
-version = "0.1.0"
+version = "0.2.0"
 description = "PS5 PKG Hub — PC-side LAN tool that catalogs PS4 .pkg files and pushes them to etaHEN DPI"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -18,9 +18,19 @@ dev = [
     "pytest>=8",
     "httpx>=0.27",
 ]
+# Cửa sổ app (PS5PKGHub.exe) và công cụ đóng gói. Phiên bản khóa: requirements.txt.
+desktop = [
+    "pywebview>=5",
+]
+build = [
+    "pyinstaller>=6",
+]
 
 [project.scripts]
 ps5hub = "ps5hub.main:main"
+
+[project.gui-scripts]
+ps5hub-app = "ps5hub.desktop:main"
 
 [tool.setuptools.packages.find]
 include = ["ps5hub*"]

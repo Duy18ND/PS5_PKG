@@ -37,7 +37,7 @@ def icon_file_name(*candidates: str | None) -> str:
 
 
 def save_icon(icon_out: Path, name: str, data: bytes) -> Path:
-    icon_out.mkdir(parents=True, exist_ok=True)
+    icon_out.mkdir(parents=True, exist_ok=True)  # NOSONAR - --icon-out is the local user's own choice; name is sanitised below
     root = icon_out.resolve()
     icon_path = (root / name).resolve()
     if icon_path.parent != root:  # defence in depth: never write outside --icon-out

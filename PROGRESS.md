@@ -15,6 +15,7 @@
 | T8c Review lại T8b | ✅ Xong (2026-12-08, Gemini) | 17/18 mục Đạt, 1 Đạt một phần (`SEC-02`); 5 lỗi mới/sót (0 nghiêm trọng, 2 trung bình, 3 nhỏ); 354 test pass |
 | T8d Sửa lỗi T8c | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | NEW-01 → NEW-05 đã sửa ([REVIEW §6](docs/REVIEW.md)); 368 test pass |
 | T9 Test PS5 thật | ⏳ Đang làm | ✅ Cài thật PS5-Xplorer.pkg (81 MB) qua tool, PS5 tải bằng Range; ⏳ chờ xác nhận trên màn hình PS5, gói lớn, Base+Update, rút dây |
+| T10 App .exe + SonarCloud | ✅ Xong (2026-12-09, Claude Opus 5.5) | `PS5PKGHub.exe` (pywebview/WebView2 + PyInstaller, 1 file, không console); workflow build + Release khi đẩy tag `v*`; sửa 27 lỗi SonarCloud; 383 test pass |
 
 ---
 

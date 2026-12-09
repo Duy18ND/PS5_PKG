@@ -4,7 +4,8 @@
 
 [ps5]
 # IP LAN của PS5 (Settings → Network → View Connection Status). Bắt buộc là IP nội bộ.
-ip = "192.168.1.50"
+# 192.168.13.2 = cách cắm dây LAN thẳng PS5 ↔ PC trong docs/HUONG_DAN_SU_DUNG.md (mục 2.3).
+ip = "192.168.13.2"
 # "v2" = etaHEN DPI HTTP (cổng 12800), "v1" = DPI TCP JSON (cổng 9090). Xem docs/PS5_ENV.md (T0).
 dpi_mode = "v2"
 dpi_v1_port = 9090
@@ -12,11 +13,11 @@ dpi_v2_port = 12800
 # Giây chờ tối đa khi gọi DPI.
 dpi_timeout = 10.0
 
-# DPI v2: cách gửi URL cài đặt — CẦN XÁC MINH, chép từ request thật (xem docs/PS5_ENV.md, T0):
-# mở http://<IP_PS5>:12800, F12 → tab Network, bấm cài 1 gói từ URL, xem request vừa gửi.
-# Để trống dpi_v2_submit_path = tool KHÔNG gửi lệnh cài v2 (chỉ kiểm tra kết nối).
+# DPI v2: cách gửi URL cài đặt. Giá trị dưới đã chạy thật với "Elf Arsenal — DPI v2" (PS5 10.40,
+# docs/PS5_ENV.md). Bản DPI khác: mở http://<IP_PS5>:12800, F12 → tab Network, bấm cài 1 gói từ URL,
+# chép request vừa gửi. Để trống dpi_v2_submit_path = tool KHÔNG gửi lệnh cài v2 (chỉ kiểm tra kết nối).
 # {url} được thay bằng URL tải gói.
-dpi_v2_submit_path = ""
+dpi_v2_submit_path = "/api/install"
 dpi_v2_submit_method = "POST"
 dpi_v2_submit_body = '{"url": "{url}"}'
 dpi_v2_submit_content_type = "application/json"

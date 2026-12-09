@@ -43,7 +43,7 @@ def same_content(a: Path, b: Path) -> bool:
         size = a.stat().st_size
         if size != b.stat().st_size:
             return False
-        with a.open("rb") as fa, b.open("rb") as fb:
+        with a.open("rb") as fa, b.open("rb") as fb:  # NOSONAR - paths are the local user's own CLI args (Send To)
             if fa.read(SAMPLE) != fb.read(SAMPLE):
                 return False
             if size > SAMPLE:
@@ -105,7 +105,7 @@ def send_file(src: Path, inbox: Path, force_copy: bool = False) -> str:
     method = "copy"
     if not force_copy:
         try:
-            os.link(src, part)
+            os.link(src, part)  # NOSONAR - src is the local user's own file; part stays inside inbox
             method = "link"
         except OSError:
             pass  # different drive / filesystem without hard links → copy
