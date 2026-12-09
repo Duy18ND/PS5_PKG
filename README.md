@@ -9,7 +9,7 @@ Tool Windows giúp quản lý file `.pkg` (PS4) trên PC và cài trực tiếp 
 ## Dùng nhanh (3 bước)
 
 1. **Tải app:** tải [`PS5PKGHub.exe`](https://github.com/Duy18ND/PS5_PKG/releases/latest) ở trang [Releases](https://github.com/Duy18ND/PS5_PKG/releases) (hoặc tự build: `packaging\build_exe.bat`), đặt vào một thư mục riêng.
-2. **Cấu hình lần đầu:** mở `PS5PKGHub.exe` → điền IP LAN của PS5 vào `config.toml` → mở Windows Firewall cổng `8800` cho IP PS5 *(xem [Hướng dẫn chi tiết](docs/HUONG_DAN_SU_DUNG.md#34-mở-windows-firewall-chỉ-cho-ps5-bắt-buộc))*.
+2. **Cấu hình lần đầu:** mở `PS5PKGHub.exe` → điền IP LAN của PS5 vào `config.toml` → mở Windows Firewall cổng `8800` cho IP PS5 *(xem [Bước 4 trong Hướng dẫn](docs/HUONG_DAN_SU_DUNG.md#bước-4-mở-windows-firewall-cho-ps5-bắt-buộc))*.
 3. **Cài game:** bật **etaHEN** trên PS5 → kéo-thả `.pkg` vào app → bấm **Cài lên PS5** → chờ PS5 tải xong và mở game ngay trên màn hình chính PS5.
 
 > **Chạy từ mã nguồn (Python 3.12+):**
