@@ -65,5 +65,5 @@ Ghi chú:
 
 Quan sát:
 - PS5 thêm query `?product=028A&serverIpAddr=<PC>&r=0000000N` vào URL — server bỏ qua query, OK.
-- **DPI v2 chỉ trả lời sau khi tải xong** → với gói lớn sẽ vượt `dpi_timeout` (10 s). Cần sửa trước khi cài game lớn.
+- **DPI v2 chỉ trả lời sau khi tải xong** → với gói lớn sẽ vượt `dpi_timeout` (10 s). **Đã xử lý** (v0.3.0): tool chờ tiếp chừng nào PS5 còn tải gói đó, xem docs/ARCHITECTURE.md.
 - ⏳ Chờ người dùng xác nhận trên màn hình PS5: PS5-Xplorer có trong thư viện và mở được.

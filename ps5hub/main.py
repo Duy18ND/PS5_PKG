@@ -180,7 +180,7 @@ def build_servers(config: Config, pkg_host: str, *, log_config: object = uvicorn
     """
     services = build_services(config, pkg_host)
     ui_app = create_ui_app(config, services)
-    pkg_app = create_pkg_app(config, resolve_token=services.resolve_token)
+    pkg_app = create_pkg_app(config, resolve_token=services.resolve_token, downloads=services.downloads)
 
     ui_server = _ManagedServer(
         uvicorn.Config(ui_app, host=config.ui.host, port=config.ui.port, log_level="info", log_config=log_config)

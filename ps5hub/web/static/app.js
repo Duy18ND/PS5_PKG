@@ -991,6 +991,39 @@
     ]);
   }
 
+  // DPI v2 confirms an install only after the PS5 downloaded the whole file: while the package is being
+  // sent, show how much of it the PS5 has fetched from the pkg server (q.download, null = not started).
+  function buildDownloadProgress(dl) {
+    let text;
+    let pct = 0;
+    let barCls = "progress-bar";
+    if (!dl) {
+      text = "Đã gửi lệnh — chờ PS5 bắt đầu tải file…";
+    } else {
+      pct = Math.max(0, Math.min(100, Number(dl.percent) || 0));
+      const amount = formatBytes(dl.covered) + " / " + formatBytes(dl.size);
+      const idle = Number(dl.idle_seconds) || 0;
+      if (pct >= 99.9) {
+        barCls = "progress-bar progress-bar--ok";
+        text = "PS5 đã tải xong (" + amount + ") — chờ DPI xác nhận…";
+      } else if (idle >= 20) {
+        text = "PS5 tạm ngừng tải " + Math.round(idle) + " giây · " + pct.toFixed(0) + "% (" + amount + ")";
+      } else {
+        text = "PS5 đang tải " + pct.toFixed(0) + "% · " + amount;
+      }
+    }
+    const bar = el("div", { className: barCls });
+    bar.style.width = pct.toFixed(1) + "%";
+    return el("div", { className: "queue-download" }, [
+      el("div", { className: "queue-download__text", text: text }),
+      el("div", { className: "progress-track", attrs: { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct.toFixed(0), "aria-label": "Tiến độ PS5 tải file" } }, [bar]),
+      el("div", {
+        className: "queue-download__hint",
+        text: "Đừng đóng app khi PS5 đang tải. Gói tiếp theo chỉ được gửi khi gói này xong.",
+      }),
+    ]);
+  }
+
   function renderQueue(force) {
     const renderKey = JSON.stringify([state.queue, Array.from(state.busyPackages).sort()]);
     if (!force && renderKey === state.lastRenderKeys.queue) return;
@@ -1067,6 +1100,7 @@
 
     if (q.current) {
       currentWrap.appendChild(buildQueueItem(q.current, "▶", false));
+      currentWrap.appendChild(buildDownloadProgress(q.download));
     } else {
       currentWrap.appendChild(el("div", { className: "queue-empty", text: "Hiện không có gói nào đang gửi." }));
     }

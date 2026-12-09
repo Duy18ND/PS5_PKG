@@ -1586,3 +1586,26 @@ body.modal-open {
   margin-left: auto;
   flex-shrink: 0;
 }
+
+/* Install queue: how much of the package being sent the PS5 has downloaded */
+.queue-download {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.queue-download__text {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+}
+
+.queue-download__hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}

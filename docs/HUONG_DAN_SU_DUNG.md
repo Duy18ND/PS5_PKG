@@ -80,7 +80,7 @@ nói chuyện với nhau → tool sẽ không thấy PS5.
 
 ### 2.4. Mở Windows Firewall cho PS5 (bắt buộc)
 
-Nếu bỏ qua bước này: DPI nhận lệnh nhưng **PS5 không tải được file** (tool báo "DPI v2 không trả lời sau 10s").
+Nếu bỏ qua bước này: DPI nhận lệnh nhưng **PS5 không tải được file** (tool báo "DPI v2 không trả lời sau 10 giây").
 
 Mở **PowerShell bằng quyền Administrator** (chuột phải Start → *Terminal (Admin)*), chạy:
 
@@ -160,14 +160,17 @@ tự xóa file trong `inbox\` nếu muốn lấy lại dung lượng.
 
 ---
 
-## 4. Lưu ý quan trọng với game lớn
+## 4. Game lớn
 
-DPI v2 **chỉ trả lời sau khi PS5 tải xong file**. Với game vài GB trở lên, tool sẽ báo **"Lỗi gửi — DPI v2
-không trả lời sau 10s"** và **tạm dừng hàng đợi**, trong khi PS5 **vẫn đang tải và cài bình thường**
-(đang chờ sửa — xem `docs/ARCHITECTURE.md` mục 10). Khi gặp:
+DPI v2 **chỉ trả lời sau khi PS5 tải xong cả file** — game vài chục GB có thể mất nhiều phút. Tool tự theo
+dõi PS5 tải file từ PC nên **không báo lỗi** trong lúc đó:
 
-- **Đừng bấm "Cài lại"** gói đó — xem tiến trình trên PS5.
-- Đợi PS5 tải xong rồi mới bấm **Tiếp tục** để cài gói kế tiếp.
+- Gói đang cài hiện **"Đang gửi…"**, khung hàng đợi có thanh **"PS5 đang tải 37% · 12 GB / 33 GB"**.
+- Gói tiếp theo **chỉ được gửi khi PS5 tải xong gói này** (vẫn 1 lệnh mỗi lần).
+- Tải xong và DPI xác nhận → **"Đã gửi DPI"**; PS5 tiếp tục cài, xem trong Downloads/Notifications.
+- **Đừng đóng app** khi PS5 đang tải: PS5 tải file từ chính app này.
+- Nếu PS5 **ngừng tải quá 2 phút** (đầy bộ nhớ, rớt mạng, tắt PS5…) → **"Lỗi gửi"** ghi rõ đã tải bao
+  nhiêu %, hàng đợi tạm dừng. Xem trên PS5 trước khi bấm "Cài lại".
 
 ---
 
@@ -179,8 +182,9 @@ không trả lời sau 10s"** và **tạm dừng hàng đợi**, trong khi PS5 *
 | App báo **"Cổng 8000 đang bận"** | tool đang chạy ở chỗ khác (cửa sổ app khác hoặc `run.bat`) → đóng bản đó |
 | **"Không tìm được IP LAN của PC"** | PC và PS5 chưa cùng mạng: kiểm tra dây LAN / IP tĩnh mục 2.3 |
 | Góc trên báo **"PS5 Offline"** (rê chuột vào: "Không kết nối được DPI — PS5 tắt hoặc chưa chạy exploit/etaHEN?") | PS5 chưa nạp etaHEN, DPI chưa bật, hoặc sai IP. Kiểm tra: `.venv\Scripts\python tools\send_test.py` |
-| **"DPI v2 không trả lời sau 10s"** với gói **nhỏ**, PS5 không tải gì | Windows Firewall đang chặn → làm lại mục 2.4 |
-| **"DPI v2 không trả lời sau 10s"** với gói **lớn** | bình thường (mục 4) — xem PS5 |
+| **"DPI v2 không trả lời sau 10 giây"**, PS5 không tải gì | Windows Firewall đang chặn → làm lại mục 2.4 |
+| **"PS5 đã tải x% rồi ngừng…"** | PS5 dừng tải giữa chừng (đầy bộ nhớ? rớt dây? PS5 tắt?) — xem trên PS5, xử lý rồi bấm Tiếp tục / Cài lại |
+| **"PS5 đã tải xong file nhưng DPI v2 không trả lời"** | thường PS5 vẫn đang cài — xem Downloads trên PS5, **đừng** cài lại ngay |
 | **"DPI v2 từ chối (res=…)"** | PS5 từ chối gói (thiếu chỗ trống, gói lỗi, đã cài…) — xem thông báo trên PS5 |
 | Upload báo **"Ổ đĩa không đủ chỗ"** / **"Ổ đĩa sắp đầy"** | ổ chứa `inbox\` gần đầy — dọn bớt |
 | Hàng đợi **tạm dừng** | đọc lý do trên banner, xử lý xong bấm **Tiếp tục** |

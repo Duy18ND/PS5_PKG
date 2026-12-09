@@ -15,7 +15,7 @@ import socket
 import time
 from typing import ClassVar
 
-from ps5hub.dpi.base import DpiClient, DpiProtocolError, DpiUnavailable
+from ps5hub.dpi.base import DpiClient, DpiProtocolError, DpiUnavailable, KeepWaiting
 from ps5hub.models import SubmitResult
 
 MAX_REPLY = 64 * 1024
@@ -32,7 +32,8 @@ class DpiV1Client(DpiClient):
         except OSError:
             return False
 
-    def submit_install(self, url: str) -> SubmitResult:
+    def submit_install(self, url: str, keep_waiting: KeepWaiting | None = None) -> SubmitResult:
+        del keep_waiting  # DPI v1 answers as soon as it accepted the job (it does not wait for the download)
         payload = json.dumps({"type": "direct", "url": url}).encode("utf-8")
         try:
             sock = socket.create_connection((self.host, self.port), timeout=self.timeout)

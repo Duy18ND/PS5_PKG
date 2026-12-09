@@ -13,15 +13,18 @@ from __future__ import annotations
 
 import http.client
 import json
+import select
 import socket
+import time
 from typing import ClassVar
 from urllib.parse import quote
 
 from ps5hub.config import DpiV2Submit
-from ps5hub.dpi.base import DpiClient, DpiNotConfigured, DpiProtocolError, DpiUnavailable
+from ps5hub.dpi.base import DpiClient, DpiNotConfigured, DpiProtocolError, DpiUnavailable, KeepWaiting
 from ps5hub.models import SubmitResult
 
 MAX_REPLY = 64 * 1024
+WAIT_STEP = 1.0  # seconds between keep_waiting() checks while DPI is silent
 
 
 def render_request(submit: DpiV2Submit, url: str) -> tuple[str, bytes | None]:
@@ -53,7 +56,26 @@ class DpiV2Client(DpiClient):
         except OSError:
             return False
 
-    def submit_install(self, url: str) -> SubmitResult:
+    def _wait_for_reply(self, conn: http.client.HTTPConnection, keep_waiting: KeepWaiting | None) -> float:
+        """Block until DPI starts answering; returns the seconds waited.
+
+        "Elf Arsenal DPI v2" answers only after the PS5 has downloaded the whole package (verified
+        2026-12-09), so for a big game the reply comes minutes later. Up to `timeout` we simply wait;
+        after that only while keep_waiting() says the PS5 is still busy with this command.
+        """
+        sock = conn.sock
+        start = time.monotonic()
+        while True:
+            readable, _, _ = select.select([sock], [], [], WAIT_STEP)
+            waited = time.monotonic() - start
+            if readable:
+                return waited
+            if waited < self.timeout:
+                continue
+            if keep_waiting is None or not keep_waiting():
+                raise _GaveUp(f"DPI v2 không trả lời sau {_duration(waited)} (lệnh có thể đã được nhận)")
+
+    def submit_install(self, url: str, keep_waiting: KeepWaiting | None = None) -> SubmitResult:
         if not self.submit.configured:
             raise DpiNotConfigured(
                 "Chưa cấu hình cách gửi lệnh cài cho DPI v2 (ps5.dpi_v2_submit_path trong config.toml) — "
@@ -71,12 +93,15 @@ class DpiV2Client(DpiClient):
                 raise DpiUnavailable(f"Không kết nối được DPI v2 {self.host}:{self.port} ({exc})", sent=False) from exc
             try:
                 conn.request(self.submit.method, path, body=body, headers=headers)
+                waited = self._wait_for_reply(conn, keep_waiting)
                 resp = conn.getresponse()
                 raw = resp.read(MAX_REPLY)
             except TimeoutError as exc:
                 raise DpiUnavailable(
                     f"DPI v2 không trả lời sau {self.timeout:g}s (lệnh có thể đã được nhận)", sent=True
                 ) from exc
+            except _GaveUp as exc:
+                raise DpiUnavailable(str(exc), sent=True) from exc
             except (OSError, http.client.HTTPException) as exc:
                 raise DpiUnavailable(f"Mất kết nối với DPI v2 khi gửi lệnh ({exc})", sent=True) from exc
         finally:
@@ -89,10 +114,23 @@ class DpiV2Client(DpiClient):
             res = _json_res(text)
             if res is not None and res != "0":
                 return SubmitResult(accepted=False, message=f"DPI v2 từ chối (res={res})", raw=text)
-            return SubmitResult(accepted=True, message=f"DPI v2 đã nhận lệnh cài (HTTP {resp.status})", raw=text)
+            after = f" sau {_duration(waited)} PS5 tải file" if waited > self.timeout else ""
+            return SubmitResult(
+                accepted=True, message=f"DPI v2 đã nhận lệnh cài (HTTP {resp.status}){after}", raw=text
+            )
         if 400 <= resp.status < 600:
             return SubmitResult(accepted=False, message=f"DPI v2 từ chối (HTTP {resp.status}): {text[:200]}", raw=text)
         raise DpiProtocolError(f"DPI v2 trả HTTP {resp.status} không mong đợi")
+
+
+class _GaveUp(Exception):
+    """Stopped waiting for DPI's reply: timeout with nothing happening, the PS5 stopped downloading, or
+    the app is closing. The command may have been received → never retried automatically."""
+
+
+def _duration(seconds: float) -> str:
+    seconds = round(seconds)
+    return f"{seconds // 60} phút {seconds % 60} giây" if seconds >= 60 else f"{seconds} giây"
 
 
 def _json_res(text: str) -> str | None:

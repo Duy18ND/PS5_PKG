@@ -18,6 +18,7 @@ from ps5hub.dpi import create_dpi_client
 from ps5hub.ingest import Ingestor
 from ps5hub.install_queue import InstallQueue
 from ps5hub.models import SERVABLE_STATUSES
+from ps5hub.server.downloads import DownloadTracker
 from ps5hub.server.pkg_server import build_download_url, download_name
 from ps5hub.watcher import InboxWatcher
 
@@ -52,6 +53,7 @@ class Services:
     dpi: object | None = None  # DpiClient
     queue: object | None = None  # InstallQueue
     unavailable_reason: str | None = None  # why dpi/queue is None
+    downloads: DownloadTracker = field(default_factory=DownloadTracker)  # what the PS5 fetched (pkg server)
     _ping_lock: threading.Lock = field(default_factory=threading.Lock)
     _ping_cache: tuple[float, bool] | None = None
 
@@ -123,6 +125,7 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
     catalog.init_schema()
 
     dpi = create_dpi_client(config)  # always built: /api/ps5/status can ping even if installs are off
+    downloads = DownloadTracker()
     queue = None
     reason = None
     if config.ps5.dpi_mode == "v2" and not config.ps5.dpi_v2_submit.configured:
@@ -138,6 +141,7 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
             dpi=dpi,
             url_for_token=lambda t: download_url(catalog, pkg_host, config.pkg_server.port, t),
             min_gap_seconds=config.install.min_gap_seconds,
+            downloads=downloads,
         )
 
     ingestor = Ingestor(catalog, queue=queue, auto_install=config.install.auto_install)
@@ -160,4 +164,5 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
         dpi=dpi,
         queue=queue,
         unavailable_reason=reason,
+        downloads=downloads,
     )

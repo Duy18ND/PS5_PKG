@@ -313,15 +313,18 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 | D15 | Không tự gửi lại khi lệnh có thể đã tới PS5 | Tránh cài 2 lần một gói |
 | D16 | File ngắn hơn header (`PkgIncompleteError`) giữ NEW, không chuyển INVALID (T8b, COR-04) | Lúc quyết định `package_size` @0x430 chưa xác minh (nay đã đúng trên 1 fPKG thật, vẫn giữ để thận trọng); NEW không bao giờ được phục vụ; UI báo "Thiếu dữ liệu" |
 | D17 | Send To so trùng bằng kích thước + 1 MiB đầu/cuối, file tạm riêng theo PID (T8b, COR-01) | Không đọc lại 50 GB; 2 lần Send To không đụng nhau |
+| D18 | DPI v2 im lặng quá `dpi_timeout` nhưng pkg server thấy PS5 đang tải đúng gói → chờ tiếp câu trả lời thật (dừng nếu 120 s không có byte nào) | Elf Arsenal DPI v2 chỉ trả lời sau khi tải xong; vẫn 1 lệnh/lần, không đoán kết quả, gói kế tiếp không chen vào lúc PS5 đang tải |
 
 ## 10. Câu hỏi mở
 
 - ~~Endpoint DPI v2~~ → **đã xác minh** (Elf Arsenal DPI v2, 2026-12-09): `POST /api/install` `{"url": ...}` →
   `{"res":"0"}`; cài thật thành công. PS5 thêm query `?product=…&serverIpAddr=…&r=…` vào URL (server bỏ qua),
   đọc header 64 KB nhiều lần rồi tải song song các đoạn 16 MB bằng Range.
-- **DPI v2 chỉ trả lời sau khi PS5 tải xong file** (81 MB: ~2 s). Với gói 50 GB+, `dpi_timeout` 10 s sẽ
-  hết trước → gói bị báo FAILED + hàng đợi dừng dù PS5 vẫn đang tải. Cần sửa: coi "PS5 đã bắt đầu tải
-  token này" (pkg server thấy GET) là bằng chứng lệnh đã được nhận.
+- ~~DPI v2 chỉ trả lời sau khi PS5 tải xong file~~ → **đã xử lý** (2026-12-09, D18): pkg server ghi lại
+  PS5 tải token nào bao nhiêu (`server/downloads.py`); hết `dpi_timeout` mà PS5 còn đang tải đúng gói đó
+  thì DPI v2 client chờ tiếp câu trả lời thật, hàng đợi giữ SENDING (vẫn 1 lệnh/lần), UI hiện %. Không
+  có byte nào trong `DOWNLOAD_STALL_SECONDS` (120 s) → FAILED + tạm dừng, thông báo ghi % đã tải.
+  Còn chờ thử trên 1 game 50 GB+ thật.
 - DPI v1 chịu được kết nối TCP rỗng (ping) không; ý nghĩa các mã `res` khác 0.
 - ~~`package_size` @0x430 = kích thước file thật~~ → **đã xác minh** trên fPKG homebrew thật (PS5-Xplorer.pkg, 2026-12-08); SFO/ICON không mã hóa. Còn chờ: 1 pkg game lớn 50 GB+.
 - DPI có báo tiến trình cài không (`get_status`) — tùy phiên bản etaHEN.

@@ -16,6 +16,7 @@
 | T8d Sửa lỗi T8c | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | NEW-01 → NEW-05 đã sửa ([REVIEW §6](docs/REVIEW.md)); 368 test pass |
 | T9 Test PS5 thật | ⏳ Đang làm | ✅ Cài thật PS5-Xplorer.pkg (81 MB) qua tool, PS5 tải bằng Range; ⏳ chờ xác nhận trên màn hình PS5, gói lớn, Base+Update, rút dây |
 | T10 App .exe + SonarCloud | ✅ Xong (2026-12-09, Claude Opus 5.5) | `PS5PKGHub.exe` (pywebview/WebView2 + PyInstaller, 1 file, không console); workflow build + Release khi đẩy tag `v*`; sửa 27 lỗi SonarCloud; 383 test pass |
+| T11 Gói lớn (DPI v2 trả lời sau khi tải xong) | ✅ Code xong (2026-12-09, Claude Opus 5.5) | Theo dõi PS5 tải qua pkg server, chờ tiếp khi PS5 còn tải, UI hiện %; 397 test pass (có test đầu-cuối); ⏳ chờ thử game 50 GB+ thật |
 
 ---
 

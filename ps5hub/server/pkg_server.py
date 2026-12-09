@@ -11,12 +11,13 @@ Runs as a separate uvicorn server bound to the PC's LAN IP (see main.py). It exp
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import logging
 import os
 import re
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from email.utils import formatdate
 from pathlib import Path
@@ -29,6 +30,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ps5hub.config import Config
+from ps5hub.server.downloads import DownloadTracker
 
 log = logging.getLogger("ps5hub.pkg_server")
 
@@ -105,10 +107,25 @@ def _etag(stat_size: int, mtime_ns: int) -> str:
     return f'"{stat_size:x}-{mtime_ns:x}"'
 
 
-def _iter_file(path: Path, start: int, length: int, client_ip: str, label: str) -> Iterator[bytes]:
-    """Stream `length` bytes from `start`. Runs in Starlette's threadpool (sync generator)."""
+def _iter_file(
+    path: Path,
+    start: int,
+    length: int,
+    client_ip: str,
+    label: str,
+    on_start: Callable[[], None] | None = None,
+    on_sent: Callable[[int, int], None] | None = None,
+    on_end: Callable[[], None] | None = None,
+) -> Iterator[bytes]:
+    """Stream `length` bytes from `start`. Runs in Starlette's threadpool (sync generator).
+
+    Hooks (download tracking): on_start() when streaming really begins, on_sent(start, end) after each
+    chunk was handed to the client, on_end() once when the stream stops (finished or aborted).
+    """
     sent = 0
     completed = False
+    if on_start is not None:
+        on_start()
     try:
         with path.open("rb") as f:
             f.seek(start)
@@ -117,10 +134,14 @@ def _iter_file(path: Path, start: int, length: int, client_ip: str, label: str) 
                 if not chunk:
                     log.warning("%s: file ngắn hơn dự kiến (bị sửa trong lúc tải?) %s", client_ip, label)
                     break
-                sent += len(chunk)
                 yield chunk
+                if on_sent is not None:
+                    on_sent(start + sent, start + sent + len(chunk))
+                sent += len(chunk)
         completed = sent == length
     finally:
+        if on_end is not None:
+            on_end()
         log.info(
             "%s %s: đã gửi %s/%s byte%s",
             client_ip,
@@ -206,7 +227,8 @@ class _IpWhitelist:
         await self.app(scope, receive, send)
 
 
-def create_pkg_app(config: Config, resolve_token: TokenResolver) -> FastAPI:
+def create_pkg_app(config: Config, resolve_token: TokenResolver, downloads: DownloadTracker | None = None) -> FastAPI:
+    """`downloads`: records what the PS5 fetches, so the install queue can follow a long DPI v2 install."""
     app = FastAPI(title="PS5 PKG Hub — pkg server", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
     app.state.resolve_token = resolve_token
@@ -257,8 +279,13 @@ def create_pkg_app(config: Config, resolve_token: TokenResolver) -> FastAPI:
             return Response(status_code=status, headers=headers, media_type="application/octet-stream")
 
         log.info("%s GET %s range=%r", client_ip, label, range_header)
+        on_start = on_sent = on_end = None
+        if downloads is not None and length:
+            on_start = functools.partial(downloads.stream_started, token, size)
+            on_sent = functools.partial(downloads.bytes_sent, token)
+            on_end = functools.partial(downloads.stream_ended, token)
         return _FileStreamResponse(
-            _iter_file(path, start, length, client_ip, label),
+            _iter_file(path, start, length, client_ip, label, on_start, on_sent, on_end),
             status_code=status,
             headers=headers,
             media_type="application/octet-stream",

@@ -14,6 +14,10 @@
   remaining packages are not burned through.
 - After an app restart: SENDING → FAILED (unknown outcome); QUEUED → reloaded, queue starts PAUSED
   so nothing is sent until the user presses resume.
+- Big packages (DPI v2 answers only after the PS5 downloaded the whole file): while the pkg server sees
+  the PS5 fetching THIS package, the queue keeps waiting for DPI's real answer instead of failing at
+  dpi_timeout. The package stays SENDING and the next one is not sent until this download ends — still
+  one command at a time. No byte for DOWNLOAD_STALL_SECONDS → fail + pause as before.
 """
 
 from __future__ import annotations
@@ -26,12 +30,15 @@ from dataclasses import dataclass, field
 
 from ps5hub.catalog.store import Catalog, PackageNotFound, install_sort_key
 from ps5hub.dpi.base import DpiClient, DpiNotConfigured, DpiProtocolError, DpiUnavailable
+from ps5hub.server.downloads import DownloadTracker
 from ps5hub.models import InvalidTransition, Package, PackageStatus, PkgKind, can_transition
 
 log = logging.getLogger("ps5hub.queue")
 
 S = PackageStatus
 OFFLINE_REASON = "PS5 chưa sẵn sàng — bật PS5, chạy exploit/etaHEN rồi bấm Tiếp tục"
+# No byte served to the PS5 for this long while DPI is still silent → the download is considered stuck.
+DOWNLOAD_STALL_SECONDS = 120.0
 
 
 class MissingBase(Exception):
@@ -71,8 +78,10 @@ class InstallQueue:
         min_gap_seconds: float,
         retry_delay_seconds: float = 3.0,
         clock: Callable[[], float] = time.monotonic,
+        downloads: DownloadTracker | None = None,
     ) -> None:
         self.catalog = catalog
+        self.downloads = downloads
         self.dpi = dpi
         self.url_for_token = url_for_token
         self.min_gap_seconds = min_gap_seconds
@@ -262,11 +271,17 @@ class InstallQueue:
         self.catalog.set_status(pkg.id, S.SENDING)
         url = self.url_for_token(pkg.token)
         log.info("Gửi lệnh cài #%d %s → %s", pkg.id, pkg.path.name, url)
+        if self.downloads is not None:
+            self.downloads.reset(pkg.token)  # progress below = this command only
 
         for attempt in (1, 2):
             try:
                 try:
-                    result = self.dpi.submit_install(url)
+                    if self.downloads is not None:
+                        token = pkg.token
+                        result = self.dpi.submit_install(url, keep_waiting=lambda: self._ps5_downloading(token))
+                    else:
+                        result = self.dpi.submit_install(url)
                 finally:
                     # The gap is measured from the END of a submit: a slow DPI reply must not eat
                     # the rest the PS5 gets before the next command.
@@ -276,7 +291,12 @@ class InstallQueue:
                 if not exc.sent and attempt == 1 and self._sleep(self.retry_delay_seconds):
                     log.info("Thử lại #%d (lệnh chưa tới PS5): %s", pkg.id, exc)
                     continue
-                self._fail(pkg.id, str(exc), pause=OFFLINE_REASON if not exc.sent else "Mất kết nối PS5 khi đang gửi lệnh — kiểm tra PS5 rồi bấm Tiếp tục")
+                message = self._download_failure_message(pkg.token) if exc.sent else None
+                self._fail(
+                    pkg.id,
+                    message or str(exc),
+                    pause=OFFLINE_REASON if not exc.sent else "Mất kết nối PS5 khi đang gửi lệnh — kiểm tra PS5 rồi bấm Tiếp tục",
+                )
                 return
             except DpiNotConfigured as exc:
                 self._fail(pkg.id, str(exc), pause=str(exc))
@@ -301,6 +321,34 @@ class InstallQueue:
             self.catalog.set_status(package_id, S.FAILED, message)
         self.catalog.log(package_id, "install", "failed", f"{message} {raw[:300]}".strip())
         log.warning("Cài #%d thất bại: %s", package_id, message)
+
+    def _ps5_downloading(self, token: str) -> bool:
+        """keep_waiting for DPI v2: the PS5 is fetching this package and bytes are still flowing."""
+        with self._cond:
+            if self._stopping:
+                return False
+        progress = self.downloads.progress(token) if self.downloads is not None else None
+        return progress is not None and progress.idle_seconds < DOWNLOAD_STALL_SECONDS
+
+    def _download_failure_message(self, token: str) -> str | None:
+        """Explain a DPI timeout using what the pkg server saw; None if the PS5 never fetched the file."""
+        progress = self.downloads.progress(token) if self.downloads is not None else None
+        if progress is None:
+            return None
+        pct = int(progress.fraction * 100)
+        with self._cond:
+            stopping = self._stopping
+        if stopping:
+            return f"App bị tắt khi PS5 đang tải ({pct}%) — xem trên PS5 trước khi cài lại"
+        if progress.fraction >= 0.999:
+            return (
+                "PS5 đã tải xong file nhưng DPI v2 không trả lời — có thể PS5 vẫn đang cài: "
+                "xem Downloads/Notifications trên PS5 trước khi cài lại"
+            )
+        return (
+            f"PS5 đã tải {pct}% rồi ngừng hơn {int(DOWNLOAD_STALL_SECONDS)} giây, DPI v2 chưa trả lời — "
+            "xem trên PS5 (đầy bộ nhớ? rớt mạng?) trước khi cài lại"
+        )
 
     def _safe_ping(self) -> bool:
         try:

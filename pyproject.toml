@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ps5hub"
-version = "0.2.1"
+version = "0.3.0"
 description = "PS5 PKG Hub — PC-side LAN tool that catalogs PS4 .pkg files and pushes them to etaHEN DPI"
 readme = "README.md"
 requires-python = ">=3.12"

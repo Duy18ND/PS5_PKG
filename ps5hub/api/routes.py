@@ -260,6 +260,7 @@ def _snapshot_json(s: Services) -> dict[str, Any]:
             "paused": False,
             "pause_reason": None,
             "current": None,
+            "download": None,
             "pending": [],
         }
     snap = s.queue.snapshot()
@@ -272,7 +273,22 @@ def _snapshot_json(s: Services) -> dict[str, Any]:
         "paused": snap.paused,
         "pause_reason": snap.pause_reason,
         "current": package_json(current) if current else None,
+        "download": _download_json(s, current) if current else None,
         "pending": [package_json(p) for p in pending],
+    }
+
+
+def _download_json(s: Services, pkg: Package) -> dict[str, Any] | None:
+    """How much of the package being sent the PS5 has fetched (DPI v2 answers only after the download)."""
+    progress = s.downloads.progress(pkg.token)
+    if progress is None:
+        return None
+    return {
+        "size": progress.size,
+        "covered": progress.covered,
+        "percent": round(progress.fraction * 100, 1),
+        "active_streams": progress.active_streams,
+        "idle_seconds": round(progress.idle_seconds, 1),
     }
 
 

@@ -7,9 +7,13 @@ install queue's single worker thread, which guarantees one command in flight at 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import ClassVar
 
 from ps5hub.models import DpiStatus, SubmitResult
+
+
+KeepWaiting = Callable[[], bool]
 
 
 class DpiError(Exception):
@@ -49,9 +53,11 @@ class DpiClient(ABC):
         """True if DPI answers. Must not raise for an offline PS5: return False."""
 
     @abstractmethod
-    def submit_install(self, url: str) -> SubmitResult:
+    def submit_install(self, url: str, keep_waiting: KeepWaiting | None = None) -> SubmitResult:
         """Ask DPI to download+install the pkg at `url`.
 
+        keep_waiting: asked once per second after `timeout` has passed without a reply; True = the PS5
+        is visibly busy with this command (downloading it), keep waiting for DPI's real answer.
         Raises DpiUnavailable / DpiProtocolError. A refusal by DPI is SubmitResult(accepted=False).
         """
 
