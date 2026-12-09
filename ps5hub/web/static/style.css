@@ -1536,3 +1536,53 @@ body.modal-open {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Safety checklist: row checked by the tool itself (DPI reachable), not by the user */
+.checklist__item--auto {
+  cursor: default;
+  align-items: center;
+}
+
+.checklist__item--auto:hover {
+  border-color: var(--border-subtle);
+}
+
+.checklist__item--auto input[type="checkbox"] {
+  cursor: default;
+  align-self: flex-start;
+}
+
+.checklist__item--auto[data-state="ok"] {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.checklist__item--auto[data-state="offline"] {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: var(--danger-soft);
+}
+
+.checklist__item--auto[data-state="offline"] .checklist__hint {
+  color: #fca5a5;
+}
+
+.checklist__item--auto[data-state="checking"] .checklist__hint {
+  color: var(--ink-muted);
+}
+
+.checklist__auto-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  vertical-align: 1px;
+  color: var(--info);
+  background: var(--info-soft);
+}
+
+.checklist__action {
+  margin-left: auto;
+  flex-shrink: 0;
+}

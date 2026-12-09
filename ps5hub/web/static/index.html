@@ -275,7 +275,7 @@
           </span>
           <div>
             <h2 id="safety-modal-title" class="modal__title">Kiểm tra an toàn trước khi dùng PS5</h2>
-            <p class="modal__subtitle">Xác nhận đủ 5 mục bên dưới mỗi phiên để tránh cập nhật firmware ngoài ý muốn hoặc khóa máy.</p>
+            <p class="modal__subtitle">Tự xác nhận 4 mục đầu mỗi phiên (tool không đọc được các cài đặt này trên PS5) để tránh cập nhật firmware ngoài ý muốn hoặc khóa máy. Mục cuối tool tự kiểm tra.</p>
           </div>
         </div>
       </div>
@@ -319,22 +319,26 @@
             </label>
           </li>
           <li>
-            <label class="checklist__item">
-              <input type="checkbox" class="safety-check" data-key="exploit_ready">
+            <!-- Not a user checkbox: the tool asks DPI on the PS5 itself (GET /api/ps5/status). -->
+            <div id="safety-dpi-item" class="checklist__item checklist__item--auto" data-state="checking">
+              <input id="safety-dpi-check" type="checkbox" disabled aria-describedby="safety-dpi-hint"
+                     aria-label="PS5 đã chạy exploit (etaHEN) và bật DPI — tool tự kiểm tra">
               <span class="checklist__content">
-                <span class="checklist__label">PS5 đã chạy exploit (etaHEN) và bật dịch vụ DPI</span>
-                <span class="checklist__hint">Kiểm tra etaHEN Toolbox đã bật Direct PKG Installer (v1 cổng 9090 hoặc v2 cổng 12800)</span>
+                <span class="checklist__label">PS5 đã chạy exploit (etaHEN) và bật dịch vụ DPI
+                  <span class="checklist__auto-tag">tool tự kiểm tra</span></span>
+                <span id="safety-dpi-hint" class="checklist__hint" aria-live="polite">Đang kiểm tra kết nối tới DPI trên PS5…</span>
               </span>
-            </label>
+              <button id="btn-safety-recheck" type="button" class="btn btn--secondary btn--sm checklist__action">Kiểm tra lại</button>
+            </div>
           </li>
         </ul>
       </div>
 
       <div class="modal__footer">
-        <span id="safety-progress" class="modal__progress mono">Đã xác nhận 0/5</span>
+        <span id="safety-progress" class="modal__progress mono">Đã xác nhận 0/4</span>
         <div class="modal__actions">
           <button id="btn-safety-close" type="button" class="btn btn--secondary" hidden>Đóng</button>
-          <button id="btn-safety-confirm" type="button" class="btn btn--primary" disabled>Xác nhận đủ 5 mục để tiếp tục</button>
+          <button id="btn-safety-confirm" type="button" class="btn btn--primary" disabled>Xác nhận đủ 4 mục để tiếp tục</button>
         </div>
       </div>
     </div>

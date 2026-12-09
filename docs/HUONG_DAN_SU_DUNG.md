@@ -123,12 +123,16 @@ Set-NetConnectionProfile -InterfaceAlias "Ethernet 2" -NetworkCategory Public
      hưởng, nhưng PS5 đang tải file thì sẽ bị đứt — chờ PS5 tải xong rồi hãy đóng).
    - **Cách B (`run.bat`)**: một **cửa sổ đen** hiện ra = tool đang chạy, **đừng đóng** khi còn dùng; trình
      duyệt tự mở <http://127.0.0.1:8000>.
-3. Lần đầu mỗi phiên: tick đủ 5 mục trong hộp **"Kiểm tra an toàn trước khi dùng PS5"**.
+3. Lần đầu mỗi phiên, hộp **"Kiểm tra an toàn trước khi dùng PS5"** hiện ra:
+   - **4 mục đầu** (Auto-Update, Rest Mode, chặn internet, PSN) bạn **tự tick**. Tool không đọc được các cài
+     đặt này trên PS5 — tick bừa thì tool **không** báo gì, nên hãy làm thật.
+   - **Mục 5** (exploit/etaHEN + DPI) **tool tự kiểm tra**, bạn không tick được: hỏi được DPI trên PS5 thì tự
+     xanh + tick; chưa hack thì **khung đỏ** kèm cách khắc phục. Chạy etaHEN xong bấm **Kiểm tra lại** (hoặc
+     chờ vài giây, tool tự hỏi lại).
+   - Tick đủ 4 mục là vào được app. Nếu mục 5 còn đỏ, nút ghi **"Tiếp tục (PS5 chưa sẵn sàng — chưa cài
+     được)"**: vẫn thêm/xem game được, nhưng không lệnh cài nào được gửi — trước mỗi lệnh cài tool đều hỏi lại
+     DPI, không có thì **không gửi gì** sang PS5 và tạm dừng hàng đợi.
 4. Góc trên phải phải hiện **"PS5 Online"** (màu xanh). Nếu là **"PS5 Offline"** (màu đỏ) → xem mục 5.
-   > Hộp kiểm tra an toàn chỉ là **tự xác nhận**: tool không tự kiểm tra được Auto-Update, Rest Mode,
-   > chặn internet hay PSN — tick bừa thì tool **không** báo gì, nên hãy làm thật. Riêng mục "đã chạy
-   > exploit/etaHEN" thì tool có tự kiểm tra: PS5 chưa hack thì góc trên hiện **"PS5 Offline"**, và trước mỗi
-   > lệnh cài tool đều hỏi lại DPI — không có DPI thì **không gửi gì** sang PS5, hàng đợi tự tạm dừng.
 5. **Đưa file `.pkg` vào** (chọn 1 cách):
    - bấm **Chọn file .pkg**, hoặc kéo-thả file vào cửa sổ (nhiều file sẽ tải lên lần lượt), hoặc
    - chuột phải file → *Show more options* → **Send to → PS5 PKG Hub** (cách B), hoặc

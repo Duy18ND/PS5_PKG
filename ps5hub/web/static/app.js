@@ -56,6 +56,8 @@
     },
     safetyAcknowledged: false,
     safetyForced: false,
+    safetyRechecking: false,
+    safetyRecheckTimer: null,
     pollTimers: {
       status: null,
       data: null,
@@ -277,6 +279,85 @@
 
   // ---------------------------------------------------------------- Safety Checklist Modal
 
+  // Items 1-4 (.safety-check) can only be confirmed by the user: the tool cannot read those PS5
+  // settings. Item 5 ("exploit + DPI running") is NOT a user checkbox: it mirrors the live DPI ping
+  // from /api/ps5/status. The server also re-checks DPI before every install command, so continuing
+  // while the PS5 is offline only lets the user manage files — nothing is sent to the PS5.
+  const SAFETY_RECHECK_MS = 5000; // while the modal waits for DPI (server caches pings ≥ 3-10 s anyway)
+
+  function safetyManualChecks() {
+    return Array.from(document.querySelectorAll(".safety-check"));
+  }
+
+  function safetyDpiState() {
+    const st = state.ps5Status;
+    if (state.safetyRechecking || !st) return "checking";
+    if (st.online === true) return "ok";
+    if (st.online === false) return "offline";
+    return "unconfigured";
+  }
+
+  function renderSafetyDpi() {
+    const item = $("safety-dpi-item");
+    if (!item) return;
+    const st = state.ps5Status || {};
+    const ip = st.ps5_ip || (state.config && state.config.ps5_ip) || "PS5";
+    const mode = (st.dpi_mode || "").toUpperCase();
+    const dpiState = safetyDpiState();
+    let text;
+    if (dpiState === "ok") {
+      text = "Đã kiểm tra: DPI " + mode + " trên " + ip + " đang trả lời.";
+    } else if (dpiState === "offline") {
+      text =
+        "Không kết nối được DPI tại " + ip + ". Trên PS5: chạy exploit → nạp etaHEN → bật Direct PKG Installer" +
+        " (v1 cổng 9090 / v2 cổng 12800), rồi bấm Kiểm tra lại.";
+    } else if (dpiState === "unconfigured") {
+      text = "Chưa cấu hình DPI trong config.toml — chưa cài được game.";
+    } else {
+      text = "Đang hỏi DPI trên PS5…";
+    }
+    item.dataset.state = dpiState === "unconfigured" ? "offline" : dpiState;
+    $("safety-dpi-check").checked = dpiState === "ok";
+    $("safety-dpi-hint").textContent = text;
+    const recheck = $("btn-safety-recheck");
+    recheck.hidden = dpiState === "ok" || dpiState === "unconfigured";
+    recheck.disabled = dpiState === "checking";
+    renderSafetyFooter();
+  }
+
+  function renderSafetyFooter() {
+    const checks = safetyManualChecks();
+    const checkedCount = checks.filter(function (c) {
+      return c.checked;
+    }).length;
+    const total = checks.length;
+    const manualOk = checkedCount === total;
+    const dpiOk = safetyDpiState() === "ok";
+    $("safety-progress").textContent =
+      "Đã xác nhận " + checkedCount + "/" + total + " · PS5 " + (dpiOk ? "sẵn sàng" : "chưa sẵn sàng");
+    const confirmBtn = $("btn-safety-confirm");
+    confirmBtn.disabled = !manualOk;
+    if (!manualOk) {
+      confirmBtn.textContent = "Xác nhận đủ " + total + " mục để tiếp tục";
+    } else if (dpiOk) {
+      confirmBtn.textContent = "Tôi đã kiểm tra đủ — Tiếp tục";
+    } else {
+      confirmBtn.textContent = "Tiếp tục (PS5 chưa sẵn sàng — chưa cài được)";
+    }
+  }
+
+  function updateSafetyRecheckTimer() {
+    const waiting = !$("safety-modal").hidden && safetyDpiState() === "offline";
+    if (waiting && !state.safetyRecheckTimer) {
+      state.safetyRecheckTimer = window.setInterval(function () {
+        fetchPs5Status();
+      }, SAFETY_RECHECK_MS);
+    } else if (!waiting && state.safetyRecheckTimer) {
+      window.clearInterval(state.safetyRecheckTimer);
+      state.safetyRecheckTimer = null;
+    }
+  }
+
   function initSafetyModal() {
     try {
       state.safetyAcknowledged = window.sessionStorage.getItem(SAFETY_STORAGE_KEY) === "1";
@@ -284,26 +365,24 @@
       state.safetyAcknowledged = false;
     }
 
-    const checks = Array.from(document.querySelectorAll(".safety-check"));
-    const progressEl = $("safety-progress");
+    const checks = safetyManualChecks();
     const confirmBtn = $("btn-safety-confirm");
     const closeBtn = $("btn-safety-close");
 
-    function updateSafetyState() {
-      const checkedCount = checks.filter(function (c) {
-        return c.checked;
-      }).length;
-      const total = checks.length;
-      progressEl.textContent = "Đã xác nhận " + checkedCount + "/" + total;
-      const allChecked = checkedCount === total;
-      confirmBtn.disabled = !allChecked;
-      confirmBtn.textContent = allChecked
-        ? "Tôi đã kiểm tra đủ — Tiếp tục"
-        : "Xác nhận đủ " + total + " mục để tiếp tục";
-    }
-
     checks.forEach(function (chk) {
-      chk.addEventListener("change", updateSafetyState);
+      chk.addEventListener("change", renderSafetyFooter);
+    });
+
+    $("btn-safety-recheck").addEventListener("click", async function () {
+      state.safetyRechecking = true;
+      renderSafetyDpi();
+      try {
+        await fetchPs5Status({ refresh: true });
+      } finally {
+        state.safetyRechecking = false;
+        renderSafetyDpi();
+        updateSafetyRecheckTimer();
+      }
     });
 
     confirmBtn.addEventListener("click", function () {
@@ -337,7 +416,7 @@
       }
     });
 
-    updateSafetyState();
+    renderSafetyDpi();
     if (!state.safetyAcknowledged) {
       openSafetyModal(true);
     }
@@ -345,24 +424,16 @@
 
   function openSafetyModal(forced) {
     state.safetyForced = Boolean(forced);
-    const checks = Array.from(document.querySelectorAll(".safety-check"));
     if (state.safetyAcknowledged && !forced) {
-      checks.forEach(function (c) {
+      safetyManualChecks().forEach(function (c) {
         c.checked = true;
       });
     }
-    const checkedCount = checks.filter(function (c) {
-      return c.checked;
-    }).length;
-    $("safety-progress").textContent = "Đã xác nhận " + checkedCount + "/" + checks.length;
-    const allChecked = checkedCount === checks.length;
-    $("btn-safety-confirm").disabled = !allChecked;
-    $("btn-safety-confirm").textContent = allChecked
-      ? "Tôi đã kiểm tra đủ — Tiếp tục"
-      : "Xác nhận đủ " + checks.length + " mục để tiếp tục";
+    renderSafetyDpi();
     $("btn-safety-close").hidden = state.safetyForced;
     $("safety-modal").hidden = false;
     document.body.classList.add("modal-open");
+    updateSafetyRecheckTimer();
   }
 
   function closeSafetyModal() {
@@ -370,6 +441,7 @@
     if ($("confirm-modal").hidden) {
       document.body.classList.remove("modal-open");
     }
+    updateSafetyRecheckTimer();
   }
 
   // ---------------------------------------------------------------- Rendering: Topbar & Banners
@@ -1553,12 +1625,15 @@
     }
   }
 
-  async function fetchPs5Status() {
+  async function fetchPs5Status(opts) {
     if (state.inFlight.status) return;
     state.inFlight.status = true;
     try {
-      state.ps5Status = await apiFetch("/api/ps5/status");
+      const refresh = Boolean(opts && opts.refresh);
+      state.ps5Status = await apiFetch("/api/ps5/status" + (refresh ? "?refresh=true" : ""));
       renderTopbar();
+      renderSafetyDpi();
+      updateSafetyRecheckTimer();
       if (state.gamesLoaded) renderGames();
     } catch (_) {
       // keep previous state silently on transient hiccup

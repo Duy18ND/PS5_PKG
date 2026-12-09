@@ -26,6 +26,8 @@ log = logging.getLogger("ps5hub.services")
 # Each ping is an empty TCP connection to DPI on the PS5 (CẦN XÁC MINH: how well DPI tolerates them),
 # so keep them rare: the UI polls every 15 s and answers are cached for 10 s.
 PING_CACHE_SECONDS = 10.0
+# "Kiểm tra lại" in the UI may ask for a fresher answer, but never more than one ping per this many seconds.
+PING_REFRESH_MIN_SECONDS = 3.0
 
 
 def download_url(catalog: Catalog, host: str, port: int, token: str) -> str:
@@ -67,8 +69,11 @@ class Services:
 
     # ------------------------------------------------------------ DPI status
 
-    def ping_ps5(self) -> bool | None:
+    def ping_ps5(self, *, refresh: bool = False) -> bool | None:
         """Cached DPI ping (one ping in flight at a time). None = no DPI client.
+
+        refresh=True (user pressed "Kiểm tra lại"): accept a cached answer only if it is younger than
+        PING_REFRESH_MIN_SECONDS, so the button cannot flood the PS5.
 
         While the queue is sending a command no extra connection is opened to DPI (the worker has
         just pinged it itself): the last known answer is returned instead.
@@ -77,7 +82,8 @@ class Services:
             return None
         with self._ping_lock:
             now = time.monotonic()
-            if self._ping_cache and now - self._ping_cache[0] < PING_CACHE_SECONDS:
+            max_age = PING_REFRESH_MIN_SECONDS if refresh else PING_CACHE_SECONDS
+            if self._ping_cache and now - self._ping_cache[0] < max_age:
                 return self._ping_cache[1]
             if self._queue_sending():
                 return self._ping_cache[1] if self._ping_cache else True

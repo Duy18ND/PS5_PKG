@@ -148,9 +148,9 @@ def get_config(request: Request) -> dict[str, Any]:
 
 
 @router.get("/ps5/status")
-def ps5_status(request: Request) -> dict[str, Any]:
+def ps5_status(request: Request, refresh: bool = False) -> dict[str, Any]:
     s = _services(request)
-    online = s.ping_ps5()
+    online = s.ping_ps5(refresh=refresh)
     return {
         "ps5_ip": s.config.ps5.ip,
         "dpi_mode": s.config.ps5.dpi_mode,

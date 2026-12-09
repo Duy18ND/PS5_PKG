@@ -40,7 +40,8 @@ def test_safety_checklist_present_in_html() -> None:
     assert 'id="safety-modal"' in html
     assert 'id="btn-open-safety"' in html
     checks = re.findall(r'class="safety-check"', html)
-    assert len(checks) == 5
+    assert len(checks) == 4  # user-confirmed items; "exploit/DPI" is checked by the tool itself
+    assert 'id="safety-dpi-check"' in html
     for keyword in ("Auto-Update", "Rest Mode", "PSN", "etaHEN", "Sony"):
         assert keyword in html
 
