@@ -214,7 +214,7 @@ def run() -> int:
 
         webview.create_window(
             f"{APP_TITLE} {__version__}",
-            f"http://{config.ui.host}:{config.ui.port}/",
+            f"http://{config.ui.host}:{config.ui.port}/",  # NOSONAR - loopback only (127.0.0.1)
             width=1320,
             height=860,
             min_size=(960, 640),

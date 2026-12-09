@@ -287,7 +287,7 @@ def build_download_url(host: str, port: int, token: str, filename: str | None = 
     """
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"  # IPv6 literal
-    url = f"http://{host}:{port}/pkg/{token}"
+    url = f"http://{host}:{port}/pkg/{token}"  # NOSONAR - LAN-only; PS5 DPI only supports plain HTTP
     if filename:
         url += "/" + quote(filename, safe="")
     return url

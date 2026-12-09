@@ -141,7 +141,7 @@ def get_config(request: Request) -> dict[str, Any]:
         "dpi_mode": c.ps5.dpi_mode,
         "auto_install": c.install.auto_install,
         "inbox_dir": str(c.paths.inbox_dir),
-        "pkg_server": f"http://{s.pkg_host}:{c.pkg_server.port}",
+        "pkg_server": f"http://{s.pkg_host}:{c.pkg_server.port}",  # NOSONAR - LAN-only server; PS5 DPI downloads over plain HTTP
         "install_available": s.queue is not None,
         "install_unavailable_reason": s.unavailable_reason,
     }
