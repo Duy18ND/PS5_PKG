@@ -138,8 +138,8 @@ def test_order_within_title(catalog, tmp_path, dpi, make_queue) -> None:
     upd1 = add(catalog, tmp_path, PkgKind.UPDATE, app_ver="01.05")
     base = add(catalog, tmp_path)
     q = make_queue()
-    for pid in (dlc, upd2, upd1, base):  # enqueued in the wrong order on purpose
-        q.enqueue(pid)
+    for pid in (dlc, upd2, upd1, base):  # enqueued in the wrong order on purpose (user confirmed each warning)
+        q.enqueue(pid, confirm_missing_base=True)
     assert q.snapshot().pending_package_ids == [base, upd1, upd2, dlc]
     q.start()
     wait_for(lambda: len(dpi.submitted) == 4)
@@ -202,7 +202,10 @@ def test_missing_base(catalog, tmp_path, make_queue) -> None:
 
 
 def test_update_with_base_needs_no_confirmation(catalog, tmp_path, make_queue) -> None:
-    add(catalog, tmp_path)
+    base = add(catalog, tmp_path)
+    catalog.set_status(base, S.QUEUED)
+    catalog.set_status(base, S.SENDING)
+    catalog.set_status(base, S.SENT)  # base already sent to the PS5
     upd = add(catalog, tmp_path, PkgKind.UPDATE, app_ver="01.05")
     make_queue().enqueue(upd)
     assert status(catalog, upd) is S.QUEUED

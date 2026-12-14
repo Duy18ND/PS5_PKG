@@ -10,7 +10,8 @@ ip = "192.168.13.2"
 dpi_mode = "v2"
 dpi_v1_port = 9090
 dpi_v2_port = 12800
-# Giây chờ tối đa khi gọi DPI.
+# Giây chờ DPI trả lời. Quá thời gian này mà PS5 vẫn đang tải đúng gói (DPI v2 chỉ trả lời khi tải xong)
+# thì tool chờ tiếp; PS5 không tải byte nào trong 120 giây → báo lỗi.
 dpi_timeout = 10.0
 
 # DPI v2: cách gửi URL cài đặt. Giá trị dưới đã chạy thật với "Elf Arsenal — DPI v2" (PS5 10.40,

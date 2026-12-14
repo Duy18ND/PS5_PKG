@@ -17,6 +17,7 @@
 | T9 Test PS5 thật | ⏳ Đang làm | ✅ Cài thật PS5-Xplorer.pkg (81 MB) qua tool, PS5 tải bằng Range; ⏳ chờ xác nhận trên màn hình PS5, gói lớn, Base+Update, rút dây |
 | T10 App .exe + SonarCloud | ✅ Xong (2026-12-09, Claude Opus 5.5) | `PS5PKGHub.exe` (pywebview/WebView2 + PyInstaller, 1 file, không console); workflow build + Release khi đẩy tag `v*`; sửa 27 lỗi SonarCloud; 383 test pass |
 | T11 Gói lớn (DPI v2 trả lời sau khi tải xong) | ✅ Code xong (2026-12-09, Claude Opus 5.5) | Theo dõi PS5 tải qua pkg server, chờ tiếp khi PS5 còn tải, UI hiện %; 397 test pass (có test đầu-cuối); ⏳ chờ thử game 50 GB+ thật |
+| T12 Audit E2E (QA + bảo mật) | ✅ Xong (2026-12-14, Claude Opus 5.5) | v0.3.2: cảnh báo mạng/Firewall (Public, đổi đường mạng), không gửi lệnh khi đường tới PS5 đã đổi, gợi ý Firewall khi PS5 không tải byte nào, Update/DLC chờ Base, Base lỗi → dừng, chặn upload PKG PS5 từ 4 byte đầu, tắt app trong ~3 s khi PS5 đang tải; 422 test pass (`tests/test_audit_fixes.py`) |
 
 ---
 

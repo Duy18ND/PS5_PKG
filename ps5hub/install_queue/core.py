@@ -5,7 +5,12 @@
   ("PS5 chưa sẵn sàng"). The user resumes when the PS5 is ready.
 - Order: FIFO across games; within one title_id the pending package with the lowest
   install order (base → update by app_ver → dlc) goes first.
-- Update/DLC without a base in the catalog → MissingBase unless the user confirms.
+- Update/DLC whose base is not in the catalog, or is there but not sent/queued yet → MissingBase unless
+  the user confirms (otherwise a lone "Cài" on a DLC would reach the PS5 before its base).
+- A failed package with packages of the SAME title still pending → the queue pauses (no update/DLC is
+  sent after its base failed).
+- `preflight()` (route to the PS5 still goes through the pkg server's IP) is checked before each command:
+  a problem → nothing is sent, the job goes back to the front and the queue pauses.
 - At least `min_gap_seconds` between two submits.
 - Retry: at most 1 automatic retry, and ONLY if the command certainly did not reach the PS5
   (connection refused before sending). A timeout after sending is never retried: the PS5 may be
@@ -39,6 +44,16 @@ S = PackageStatus
 OFFLINE_REASON = "PS5 chưa sẵn sàng — bật PS5, chạy exploit/etaHEN rồi bấm Tiếp tục"
 # No byte served to the PS5 for this long while DPI is still silent → the download is considered stuck.
 DOWNLOAD_STALL_SECONDS = 120.0
+# DPI timed out / refused and the pkg server never saw the PS5 ask for the file (seen on PS5 10.40: Windows
+# reset the cable's network to Public → Firewall dropped port 8800, PS5 logged 0x80431068).
+NO_DOWNLOAD_HINT = (
+    "PS5 chưa tải byte nào từ PC — thường do Windows Firewall chặn cổng tải file (Windows tự đổi mạng dây LAN "
+    "sang Public) hoặc dây LAN/IP sai: xem cảnh báo mạng trên app, làm lại Bước 4 (Phần A) trong Hướng dẫn"
+)
+NO_DOWNLOAD_PAUSE = "PS5 không tải được file từ PC — xử lý Firewall/mạng (xem gói bị lỗi) rồi bấm Tiếp tục"
+SAME_TITLE_PAUSE = "Gói #{id} lỗi — tạm dừng để không gửi Update/DLC của game này trước Base. Xử lý rồi bấm Tiếp tục"
+# A base in one of these states will be installed before (or was installed before) a new update/DLC.
+_BASE_READY = (S.SENT, S.INSTALLED_VERIFIED, S.QUEUED, S.SENDING)
 
 
 class MissingBase(Exception):
@@ -47,10 +62,18 @@ class MissingBase(Exception):
     The API answers 409 and the UI asks the user; re-calling with confirm_missing_base=True queues it.
     """
 
-    def __init__(self, package_id: int, title_id: str | None) -> None:
-        super().__init__(f"Gói #{package_id} ({title_id}) là Update/DLC nhưng chưa có bản Base trong danh mục")
+    def __init__(self, package_id: int, title_id: str | None, base_in_catalog: bool = False) -> None:
+        if base_in_catalog:
+            message = (
+                f"Gói #{package_id} ({title_id}) là Update/DLC nhưng bản Base của game này chưa được gửi cài — "
+                "cài Base trước (hoặc bấm 'Cài tất cả (đúng thứ tự)'). Chỉ chọn 'Vẫn cài' nếu Base đã có sẵn trên PS5"
+            )
+        else:
+            message = f"Gói #{package_id} ({title_id}) là Update/DLC nhưng chưa có bản Base trong danh mục"
+        super().__init__(message)
         self.package_id = package_id
         self.title_id = title_id
+        self.base_in_catalog = base_in_catalog
 
 
 @dataclass(frozen=True)
@@ -79,9 +102,11 @@ class InstallQueue:
         retry_delay_seconds: float = 3.0,
         clock: Callable[[], float] = time.monotonic,
         downloads: DownloadTracker | None = None,
+        preflight: Callable[[], str | None] | None = None,
     ) -> None:
         self.catalog = catalog
         self.downloads = downloads
+        self.preflight = preflight
         self.dpi = dpi
         self.url_for_token = url_for_token
         self.min_gap_seconds = min_gap_seconds
@@ -147,12 +172,13 @@ class InstallQueue:
                 raise PackageNotFound(package_id)
             if not can_transition(pkg.status, S.QUEUED) or any(j.package_id == package_id for j in self._pending):
                 raise InvalidTransition(pkg.status, S.QUEUED)
-            if (
-                pkg.pkg_kind in (PkgKind.UPDATE, PkgKind.DLC)
-                and not confirm_missing_base
-                and not (pkg.title_id and self.catalog.has_base(pkg.title_id))
-            ):
-                raise MissingBase(package_id, pkg.title_id)
+            if pkg.pkg_kind in (PkgKind.UPDATE, PkgKind.DLC) and not confirm_missing_base:
+                if not (pkg.title_id and self.catalog.has_base(pkg.title_id)):
+                    raise MissingBase(package_id, pkg.title_id)
+                if not any(
+                    p.pkg_kind is PkgKind.BASE and p.status in _BASE_READY for p in self.catalog.list_title(pkg.title_id)
+                ):
+                    raise MissingBase(package_id, pkg.title_id, base_in_catalog=True)
             pkg = self.catalog.set_status(package_id, S.QUEUED)
             self._pending.append(_job_for(pkg))
             self._cond.notify_all()
@@ -271,6 +297,16 @@ class InstallQueue:
             log.warning("PS5 không phản hồi — tạm dừng hàng đợi")
             return
 
+        problem = self._safe_preflight()
+        if problem:
+            with self._cond:
+                self._pending.insert(0, job)
+                self._paused = True
+                self._pause_reason = problem
+            self.catalog.log(pkg.id, "install", "waiting", f"Chưa gửi: {problem}")
+            log.warning("Không gửi lệnh cài #%d: %s", pkg.id, problem)
+            return
+
         self.catalog.set_status(pkg.id, S.SENDING)
         url = self.url_for_token(pkg.token)
         log.info("Gửi lệnh cài #%d %s → %s", pkg.id, pkg.path.name, url)
@@ -297,6 +333,8 @@ class InstallQueue:
                     pause = OFFLINE_REASON
                 elif message:
                     pause = "PS5 ngừng tải giữa chừng — xem lý do ở gói bị lỗi, xử lý trên PS5 rồi bấm Tiếp tục"
+                elif self._never_fetched(pkg.token):
+                    message, pause = f"{exc} — {NO_DOWNLOAD_HINT}", NO_DOWNLOAD_PAUSE
                 else:
                     pause = "Mất kết nối PS5 khi đang gửi lệnh — kiểm tra PS5 rồi bấm Tiếp tục"
                 self._fail(pkg.id, message or str(exc), pause=pause)
@@ -314,9 +352,16 @@ class InstallQueue:
             self.catalog.log(pkg.id, "install", "sent", f"{result.message} | {result.raw[:300]}")
             log.info("PS5 đã nhận lệnh cài #%d %s", pkg.id, pkg.path.name)
         else:
-            self._fail(pkg.id, result.message, raw=result.raw)
+            message = result.message
+            if self._never_fetched(pkg.token):
+                message = f"{message} — {NO_DOWNLOAD_HINT}"
+            self._fail(pkg.id, message, raw=result.raw)
 
     def _fail(self, package_id: int, message: str, pause: str | None = None, raw: str = "") -> None:
+        with self._cond:
+            pkg = self.catalog.get(package_id)
+            if not pause and pkg is not None and pkg.title_id and any(j.title_id == pkg.title_id for j in self._pending):
+                pause = SAME_TITLE_PAUSE.format(id=package_id)
         if pause:  # pause FIRST, so nothing else can be picked before the queue is stopped
             self.pause(pause)
         pkg = self.catalog.get(package_id)
@@ -332,6 +377,10 @@ class InstallQueue:
                 return False
         progress = self.downloads.progress(token) if self.downloads is not None else None
         return progress is not None and progress.idle_seconds < DOWNLOAD_STALL_SECONDS
+
+    def _never_fetched(self, token: str) -> bool:
+        """True if the pkg server saw no request for this package since the command (tracker present)."""
+        return self.downloads is not None and self.downloads.progress(token) is None
 
     def _download_failure_message(self, token: str) -> str | None:
         """Explain a DPI timeout using what the pkg server saw; None if the PS5 never fetched the file."""
@@ -352,6 +401,15 @@ class InstallQueue:
             f"PS5 đã tải {pct}% rồi ngừng hơn {int(DOWNLOAD_STALL_SECONDS)} giây, DPI v2 chưa trả lời — "
             "xem trên PS5 (đầy bộ nhớ? rớt mạng?) trước khi cài lại"
         )
+
+    def _safe_preflight(self) -> str | None:
+        if self.preflight is None:
+            return None
+        try:
+            return self.preflight()
+        except Exception:
+            log.exception("Kiểm tra mạng trước khi gửi lỗi")
+            return None
 
     def _safe_ping(self) -> bool:
         try:

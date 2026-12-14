@@ -5,7 +5,7 @@ Install commands never call DPI here: they go through `InstallQueue` (one worker
 
 Error format: `{"detail": "<thông điệp>", "code": "<mã>"}` with codes
 not_found · invalid_state · missing_base · dpi_unavailable · file_missing · bad_name · exists ·
-too_large · incomplete.
+too_large · incomplete · ps5_pkg · not_pkg.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from ps5hub import __version__
 from ps5hub.catalog import PackageNotFound, TitleGroup
 from ps5hub.install_queue import MissingBase
 from ps5hub.models import BUSY_STATUSES, InvalidTransition, Package, PackageStatus
+from ps5hub.pkg.parser import PKG_MAGIC, PS5_PKG_MAGIC
 from ps5hub.services import Services
 
 log = logging.getLogger("ps5hub.api")
@@ -158,6 +159,8 @@ def ps5_status(request: Request, refresh: bool = False) -> dict[str, Any]:
         "online": online,
         "install_available": s.queue is not None,
         "install_unavailable_reason": s.unavailable_reason,
+        # Why the PS5 may fail to DOWNLOAD even though DPI answers (route changed, Windows Firewall/Public).
+        "network_warnings": s.network_warnings(refresh=refresh),
         "message": (
             "Chưa có DPI client"
             if online is None
@@ -356,6 +359,17 @@ async def _stream_until_disconnect(request: Request):
         request.state.upload_disconnected = True
 
 
+def _check_magic(head: bytes, name: str) -> None:
+    """Refuse a non-PS4 pkg from its first bytes, before a multi-GB upload fills the disk for nothing."""
+    if head[:4] == PKG_MAGIC:
+        return
+    if head[:4] == PS5_PKG_MAGIC:
+        raise ApiError(
+            415, "ps5_pkg", f"{name} là PKG định dạng PS5 (\\x7fFIH) — tool chỉ cài được PKG PS4 (fPKG CUSA…, \\x7fCNT)"
+        )
+    raise ApiError(415, "not_pkg", f"{name} không phải file PKG PS4 (sai magic \\x7fCNT)")
+
+
 def _close_upload(f, part_to_delete: Path | None) -> None:
     f.close()
     if part_to_delete is not None:
@@ -405,10 +419,14 @@ async def upload(request: Request, name: str = Query(..., description="tên file
     next_check = DISK_CHECK_EVERY
     ok = False
     disconnected = False
+    magic_checked = False
     try:
         buf = bytearray()
         async for chunk in _stream_until_disconnect(request):
             buf += chunk
+            if not magic_checked and len(buf) >= len(PKG_MAGIC):
+                _check_magic(bytes(buf[: len(PKG_MAGIC)]), base)
+                magic_checked = True
             if len(buf) >= UPLOAD_BUFFER:
                 data, buf = bytes(buf), bytearray()
                 await anyio.to_thread.run_sync(f.write, data)
@@ -421,6 +439,8 @@ async def upload(request: Request, name: str = Query(..., description="tên file
                     if free < DISK_MARGIN:
                         raise ApiError(507, "disk_full", f"Ổ đĩa sắp đầy (còn {free:,} byte) — đã dừng tải lên {base}")
         disconnected = request.state.upload_disconnected
+        if not magic_checked and not disconnected:
+            _check_magic(bytes(buf), base)  # file shorter than the magic
         if buf and not disconnected:
             await anyio.to_thread.run_sync(f.write, bytes(buf))
             written += len(buf)

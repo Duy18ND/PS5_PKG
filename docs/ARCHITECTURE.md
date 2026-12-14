@@ -314,6 +314,8 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 | D16 | File ngắn hơn header (`PkgIncompleteError`) giữ NEW, không chuyển INVALID (T8b, COR-04) | Lúc quyết định `package_size` @0x430 chưa xác minh (nay đã đúng trên 1 fPKG thật, vẫn giữ để thận trọng); NEW không bao giờ được phục vụ; UI báo "Thiếu dữ liệu" |
 | D17 | Send To so trùng bằng kích thước + 1 MiB đầu/cuối, file tạm riêng theo PID (T8b, COR-01) | Không đọc lại 50 GB; 2 lần Send To không đụng nhau |
 | D18 | DPI v2 im lặng quá `dpi_timeout` nhưng pkg server thấy PS5 đang tải đúng gói → chờ tiếp câu trả lời thật (dừng nếu 120 s không có byte nào) | Elf Arsenal DPI v2 chỉ trả lời sau khi tải xong; vẫn 1 lệnh/lần, không đoán kết quả, gói kế tiếp không chen vào lúc PS5 đang tải |
+| D19 | `netdiag.py`: trước mỗi lệnh cài kiểm tra đường tới PS5 vẫn đi qua IP của pkg server (sai → không gửi, tạm dừng); UI hiện cảnh báo Firewall/mạng Public đọc từ Windows (PowerShell chỉ đọc, chạy nền, cache 60 s) | Pkg server chỉ bind 1 IP lúc mở app; Windows hay đổi dây LAN về Public → PS5 báo 0x80431068 mà tool không thấy request nào |
+| D20 | Update/DLC chỉ vào hàng đợi không cần hỏi khi Base đã QUEUED/SENDING/SENT; gói lỗi mà còn gói cùng game đang chờ → tạm dừng | Hàng đợi rảnh thì gói bấm trước đi trước: DLC từng tới PS5 trước Base |
 
 ## 10. Câu hỏi mở
 

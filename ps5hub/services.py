@@ -18,6 +18,7 @@ from ps5hub.dpi import create_dpi_client
 from ps5hub.ingest import Ingestor
 from ps5hub.install_queue import InstallQueue
 from ps5hub.models import SERVABLE_STATUSES
+from ps5hub.netdiag import NetworkDiagnostics, route_problem
 from ps5hub.server.downloads import DownloadTracker
 from ps5hub.server.pkg_server import build_download_url, download_name
 from ps5hub.watcher import InboxWatcher
@@ -54,6 +55,7 @@ class Services:
     queue: object | None = None  # InstallQueue
     unavailable_reason: str | None = None  # why dpi/queue is None
     downloads: DownloadTracker = field(default_factory=DownloadTracker)  # what the PS5 fetched (pkg server)
+    netdiag: NetworkDiagnostics | None = None  # route / Windows Firewall warnings for the UI
     _ping_lock: threading.Lock = field(default_factory=threading.Lock)
     _ping_cache: tuple[float, bool] | None = None
 
@@ -97,6 +99,16 @@ class Services:
             self._ping_cache = (time.monotonic(), online)
             return online
 
+    def network_warnings(self, *, refresh: bool = False) -> list[str]:
+        """Why the PS5 may be unable to download from the pkg server (route changed, Firewall/Public)."""
+        if self.netdiag is None:
+            return []
+        try:
+            return self.netdiag.warnings(refresh=refresh)
+        except Exception:  # diagnostics must never break the status endpoint
+            log.exception("Lỗi khi kiểm tra mạng")
+            return []
+
     def _queue_sending(self) -> bool:
         if self.queue is None:
             return False
@@ -108,6 +120,8 @@ class Services:
     # ------------------------------------------------------------ lifecycle
 
     def start(self) -> None:
+        if self.netdiag is not None:
+            self.network_warnings()  # first check in the background; problems are logged at startup
         if self.queue is not None:
             self.queue.start()
         if self.watcher is not None:
@@ -128,6 +142,7 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
     downloads = DownloadTracker()
     queue = None
     reason = None
+    auto_host = config.pkg_server.bind_host == "auto"
     if config.ps5.dpi_mode == "v2" and not config.ps5.dpi_v2_submit.configured:
         reason = (
             "Chưa cấu hình cách gửi lệnh cài cho DPI v2 (ps5.dpi_v2_submit_path trong config.toml). "
@@ -142,6 +157,9 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
             url_for_token=lambda t: download_url(catalog, pkg_host, config.pkg_server.port, t),
             min_gap_seconds=config.install.min_gap_seconds,
             downloads=downloads,
+            # Checked before every command: a URL on an IP the PS5 cannot reach would only fail on the PS5.
+            # Only for bind_host = "auto": an IP pinned by the user may legitimately differ from the route's.
+            preflight=(lambda: route_problem(pkg_host, config.ps5.ip)) if auto_host else None,
         )
 
     ingestor = Ingestor(catalog, queue=queue, auto_install=config.install.auto_install)
@@ -165,4 +183,5 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
         queue=queue,
         unavailable_reason=reason,
         downloads=downloads,
+        netdiag=NetworkDiagnostics(pkg_host, config.ps5.ip, check_route=auto_host),
     )

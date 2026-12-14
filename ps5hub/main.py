@@ -37,6 +37,10 @@ from ps5hub.services import Services, build_services
 log = logging.getLogger("ps5hub")
 
 STATIC_DIR = Path(__file__).parent / "web" / "static"
+# On shutdown, open downloads (the PS5 streaming a 50 GB file) are cut after this many seconds. Without it
+# uvicorn waits for them to finish: closing the app window left the process (and ports 8000/8800) alive
+# until the PS5 finished, so reopening the app said "Cổng 8000 đang bận".
+GRACEFUL_SHUTDOWN_SECONDS = 3
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -182,14 +186,9 @@ def build_servers(config: Config, pkg_host: str, *, log_config: object = uvicorn
     ui_app = create_ui_app(config, services)
     pkg_app = create_pkg_app(config, resolve_token=services.resolve_token, downloads=services.downloads)
 
-    ui_server = _ManagedServer(
-        uvicorn.Config(ui_app, host=config.ui.host, port=config.ui.port, log_level="info", log_config=log_config)
-    )
-    pkg_server = _ManagedServer(
-        uvicorn.Config(
-            pkg_app, host=pkg_host, port=config.pkg_server.port, log_level="info", log_config=log_config
-        )
-    )
+    common = {"log_level": "info", "log_config": log_config, "timeout_graceful_shutdown": GRACEFUL_SHUTDOWN_SECONDS}
+    ui_server = _ManagedServer(uvicorn.Config(ui_app, host=config.ui.host, port=config.ui.port, **common))
+    pkg_server = _ManagedServer(uvicorn.Config(pkg_app, host=pkg_host, port=config.pkg_server.port, **common))
     return ui_server, pkg_server
 
 

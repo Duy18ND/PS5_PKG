@@ -559,6 +559,21 @@
       );
     }
 
+    const netWarnings = st && Array.isArray(st.network_warnings) ? st.network_warnings : [];
+    if (netWarnings.length > 0) {
+      host.appendChild(
+        el("div", { className: "callout callout--danger" }, [
+          el("div", { className: "callout__text" }, [
+            el("span", { className: "callout__title", text: "PS5 có thể không tải được file từ PC" }),
+          ].concat(
+            netWarnings.map(function (w) {
+              return el("span", { className: "callout__desc", text: w });
+            })
+          )),
+        ])
+      );
+    }
+
     if (q && q.available && q.paused) {
       const pendingTotal = (q.pending ? q.pending.length : 0) + (q.current ? 1 : 0);
       host.appendChild(
@@ -1222,7 +1237,7 @@
           message:
             "Gói " +
             (KIND_LABELS[pkg.pkg_kind] || pkg.pkg_kind) +
-            " này chưa có bản Base trong danh mục. Bạn có chắc muốn gửi lệnh cài sang PS5 không?",
+            " này cần bản Base trên PS5 trước. Bạn có chắc muốn gửi lệnh cài sang PS5 không?",
           detail: err.message,
           okLabel: "Vẫn cài lên PS5",
           cancelLabel: "Hủy",
@@ -1455,14 +1470,43 @@
     renderUploads();
   }
 
-  function startUploadFiles(fileList) {
+  // First 4 bytes: "\x7fCNT" = PS4 pkg (supported), "\x7fFIH" = native PS5 pkg (cannot be installed by
+  // this tool). Checked BEFORE uploading, so a multi-GB PS5 package is not copied into the inbox for nothing.
+  function readPkgMagic(file) {
+    return file.slice(0, 4).arrayBuffer().then(function (buf) {
+      const b = new Uint8Array(buf);
+      const tag = String.fromCharCode.apply(null, Array.from(b.slice(1)));
+      if (b.length === 4 && b[0] === 0x7f && tag === "CNT") return "ps4";
+      if (b.length === 4 && b[0] === 0x7f && tag === "FIH") return "ps5";
+      return "other";
+    });
+  }
+
+  async function startUploadFiles(fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
 
-    files.forEach(function (file) {
+    for (const file of files) {
       if (!file.name.toLowerCase().endsWith(".pkg")) {
         showToast("Bỏ qua “" + file.name + "”: chỉ nhận file .pkg", "warn");
-        return;
+        continue;
+      }
+      let kind = "ps4";
+      try {
+        kind = await readPkgMagic(file);
+      } catch (_) {
+        kind = "ps4"; // unreadable here: let the server decide (it checks the same bytes)
+      }
+      if (kind === "ps5") {
+        showToast(
+          "Bỏ qua “" + file.name + "”: đây là PKG định dạng PS5 — tool chỉ cài được PKG PS4 (fPKG CUSA…)",
+          "danger"
+        );
+        continue;
+      }
+      if (kind === "other") {
+        showToast("Bỏ qua “" + file.name + "”: không phải file PKG PS4 (sai định dạng)", "danger");
+        continue;
       }
       state.uploads.unshift({
         id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8),
@@ -1475,7 +1519,7 @@
         message: "",
         xhr: null,
       });
-    });
+    }
     renderUploads();
     pumpUploads();
   }

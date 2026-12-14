@@ -296,7 +296,7 @@ def test_upload_ok(services: Services) -> None:
 
 
 def test_upload_large_streamed(services: Services) -> None:
-    data = b"\x01" * (9 * 1024 * 1024 + 5)
+    data = b"\x7fCNT" + b"\x01" * (9 * 1024 * 1024 + 1)  # PS4 magic first (upload checks it)
 
     def gen():
         for i in range(0, len(data), 65536):
@@ -327,7 +327,7 @@ def test_upload_existing_refused(services: Services) -> None:
 
 def test_upload_incomplete_cleans_part(services: Services) -> None:
     """Client promised 10 bytes, sent 3 (connection dropped): nothing may be left in the inbox."""
-    resp = client_for(services).post("/api/upload?name=a.pkg", content=b"abc", headers={"Content-Length": "10"})
+    resp = client_for(services).post("/api/upload?name=a.pkg", content=b"\x7fCNTabc", headers={"Content-Length": "10"})
     assert resp.status_code == 400
     assert resp.json()["code"] == "incomplete"
     assert list(services.config.paths.inbox_dir.iterdir()) == []

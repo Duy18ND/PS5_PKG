@@ -69,6 +69,10 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
   -Protocol TCP -LocalPort 8800 -RemoteAddress 192.168.13.2 -Profile Private
 ```
 
+> **Windows hay tự đổi dây LAN về `Public`** (sau khi rút/cắm dây, đổi driver, cập nhật Windows). Khi đó app hiện
+> khung đỏ **"PS5 có thể không tải được file từ PC"** và PS5 báo lỗi `0x80431068`. Chỉ cần chạy lại dòng
+> `Set-NetConnectionProfile ...` ở trên (PowerShell Admin), rồi bấm **Tiếp tục** trong app.
+
 ---
 
 ## Phần B — Cách cài game hằng ngày (4 bước)
@@ -92,7 +96,8 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
 
 ![Màn hình Danh mục game](images/02-catalog-games.png)
 
-> Nếu bạn cài **Update / DLC** mà chưa có bản **Base**, app sẽ hỏi lại để tránh cài nhầm:
+> Nếu bạn cài **Update / DLC** mà bản **Base** chưa có trong app, hoặc có nhưng **chưa được gửi cài**, app sẽ hỏi lại
+> để Base luôn tới PS5 trước (cách nhanh nhất: bấm **"Cài tất cả (đúng thứ tự)"**):
 >
 > ![Cảnh báo thiếu gói Base](images/03-missing-base-confirm.png)
 
@@ -115,7 +120,9 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
 | Lỗi thấy trên app | Nguyên nhân & cách sửa nhanh |
 | :--- | :--- |
 | **`PS5 Offline`** (đỏ) | PS5 chưa chạy `etaHEN` / chưa bật DPI v2, hoặc sai IP trong `config.toml`. |
-| **`DPI v2 không trả lời sau 10 giây`** (PS5 không tải) | Windows Firewall đang chặn cổng `8800` → chạy lại **Bước 4 (Phần A)**. |
+| Khung đỏ **`PS5 có thể không tải được file từ PC`**, hoặc lỗi **`… PS5 chưa tải byte nào từ PC`** (PS5 báo `0x80431068`) | Windows Firewall chặn cổng `8800` — thường do Windows đã đổi dây LAN về **Public** → chạy lại **Bước 4 (Phần A)** rồi bấm **Tiếp tục**. |
+| **`Đường mạng tới PS5 đã đổi`** / **`PS5 không cùng mạng với IP PC`** | Mở app lúc dây LAN tới PS5 chưa cắm (app đã chọn IP Wi-Fi) → cắm dây, **tắt app rồi mở lại**. App không gửi lệnh nào khi gặp lỗi này. |
+| **`… là PKG định dạng PS5`** | File `.pkg` gốc của PS5 (`\x7fFIH`, ví dụ gói unlock/DLC PS5) — tool chỉ cài được **PKG PS4** (fPKG `CUSA…`). |
 | **`PS5 đã tải x% rồi ngừng…`** | Đầy ổ SSD PS5, lỏng dây LAN, hoặc PS5 bị tắt giữa chừng → kiểm tra trên PS5 rồi bấm **Cài lại**. |
 | **`Cổng 8000 đang bận`** | App đang mở ở một cửa sổ khác → tắt cửa sổ cũ đi. |
 | **`Không tìm được IP LAN của PC`** | Dây LAN chưa cắm chặt hoặc chưa đặt IP tĩnh ở **Bước 2 (Phần A)**. |

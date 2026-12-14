@@ -306,7 +306,7 @@ def test_upload_without_length_stops_when_disk_fills(services, monkeypatch: pyte
 
     def gen():  # generator body → chunked, no Content-Length
         for _ in range(64):
-            yield b"\x00" * 1024
+            yield b"\x7fCNT" + b"\x00" * 1020
 
     resp = _client(services).post("/api/upload?name=a.pkg", content=gen())
     assert resp.status_code == 507
@@ -504,7 +504,7 @@ class _SlowBody:
     async def __call__(self) -> dict:
         if self.first:
             self.first = False
-            return {"type": "http.request", "body": b"x" * 10, "more_body": True}
+            return {"type": "http.request", "body": b"\x7fCNT" + b"x" * 6, "more_body": True}
         await self.release.wait()
         return {"type": "http.disconnect"}
 
@@ -575,7 +575,7 @@ def test_cancelled_upload_removes_part_file(services) -> None:
     anyio.run(main)
     assert not (inbox / "c.pkg.part").exists()
     assert routes._upload_reservations == {}
-    assert _client(services).post("/api/upload?name=c.pkg", content=b"retry").status_code == 200
+    assert _client(services).post("/api/upload?name=c.pkg", content=b"\x7fCNTretry").status_code == 200
 
 
 # ---------------------------------------------------------------- T8c NEW-03 / NEW-04 / NEW-05
