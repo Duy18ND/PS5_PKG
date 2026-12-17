@@ -19,6 +19,7 @@
 | T11 Gói lớn (DPI v2 trả lời sau khi tải xong) | ✅ Code xong (2026-12-09, Claude Opus 5.5) | Theo dõi PS5 tải qua pkg server, chờ tiếp khi PS5 còn tải, UI hiện %; 397 test pass (có test đầu-cuối); ⏳ chờ thử game 50 GB+ thật |
 | T12 Audit E2E (QA + bảo mật) | ✅ Xong (2026-12-14, Claude Opus 5.5) | v0.3.2: cảnh báo mạng/Firewall (Public, đổi đường mạng), không gửi lệnh khi đường tới PS5 đã đổi, gợi ý Firewall khi PS5 không tải byte nào, Update/DLC chờ Base, Base lỗi → dừng, chặn upload PKG PS5 từ 4 byte đầu, tắt app trong ~3 s khi PS5 đang tải; 422 test pass (`tests/test_audit_fixes.py`) |
 | T12b Đồng bộ thư mục Portable trước T9 | ✅ Xong (2026-12-17, Gemini 4 Carbon High) | Sửa lỗi di chuyển/sao chép thư mục portable (`D:\BAITAP\PS5` → `D:\BAITAP\Tool\PS5`) làm kẹt đường dẫn cũ trong SQLite & báo trùng giả (`Catalog.relocate`, `Ingestor.reconcile_inbox`, D21); khử flake `test_end_to_end_big_package`; build lại `PS5PKGHub.exe`; **426 test pass** |
+| T13 Tối ưu tốc độ & bản v0.3.3 | ✅ Xong (2026-12-17, Gemini 4 Carbon High) | `v0.3.3` (D22): `pkg_server` `4 MB` + `buffering=0` + `timeout_keep_alive=30` + `access_log=False` (`431.2 → 886.1 MiB/s`); `POST /api/upload` `8 MB` + `buffering=0` + parse ngay sau khi đổi tên (`124.7 → 225.0 MiB/s`, bỏ chờ watcher 5–6 s); sửa link hướng dẫn trong `.github/workflows/release.yml`; build `PS5PKGHub.exe` v0.3.3 + SHA-256; **426 test pass** |
 
 ---
 

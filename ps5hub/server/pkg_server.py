@@ -5,7 +5,7 @@ Runs as a separate uvicorn server bound to the PC's LAN IP (see main.py). It exp
 
 - Every request from an IP not allowed by `config.pkg_server.is_allowed` → 403 (logged).
 - Token → file only through `TokenResolver` (catalog); a path never comes from the request.
-- Single-range `Range` support (206 / 416 / 200), `If-Range`, streamed in 1 MB chunks.
+- Single-range `Range` support (206 / 416 / 200), `If-Range`, streamed in 4 MB chunks.
 - Every download is logged: client IP, range, bytes actually sent, finished or aborted.
 """
 
@@ -34,7 +34,7 @@ from ps5hub.server.downloads import DownloadTracker
 
 log = logging.getLogger("ps5hub.pkg_server")
 
-CHUNK_SIZE = 1024 * 1024
+CHUNK_SIZE = 4 * 1024 * 1024
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
 
@@ -127,7 +127,7 @@ def _iter_file(
     if on_start is not None:
         on_start()
     try:
-        with path.open("rb") as f:
+        with path.open("rb", buffering=0) as f:
             f.seek(start)
             while sent < length:
                 chunk = f.read(min(CHUNK_SIZE, length - sent))
@@ -193,7 +193,7 @@ class _FileStreamResponse(StreamingResponse):
 
     async def _close_generator(self) -> None:
         # If the client vanished while a worker thread is inside f.read(), close() raises
-        # "generator already executing": wait for that one chunk read (≤ 1 MB) to finish, then close.
+        # "generator already executing": wait for that one chunk read (≤ 4 MB) to finish, then close.
         for _ in range(250):  # ~5 s max
             try:
                 self._generator.close()

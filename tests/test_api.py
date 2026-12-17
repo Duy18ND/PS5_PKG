@@ -287,12 +287,17 @@ def test_resolve_token_only_for_valid_packages(services: Services) -> None:
 
 def test_upload_ok(services: Services) -> None:
     data = build_pkg(PkgSpec.game())
-    resp = client_for(services).post("/api/upload?name=My Game.pkg", content=data)
+    client = client_for(services)
+    resp = client.post("/api/upload?name=My Game.pkg", content=data)
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"file_name": "My Game.pkg", "size": len(data)}
     inbox = services.config.paths.inbox_dir
     assert (inbox / "My Game.pkg").read_bytes() == data
     assert not (inbox / "My Game.pkg.part").exists()
+    # Immediately ingested without waiting for InboxWatcher's stable_seconds delay.
+    games = client.get("/api/games").json()
+    assert len(games["titles"]) == 1
+    assert games["titles"][0]["packages"][0]["status"] == "parsed"
 
 
 def test_upload_large_streamed(services: Services) -> None:

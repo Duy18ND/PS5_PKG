@@ -59,7 +59,7 @@ jobs:
 
             1. Tạo 1 thư mục riêng (vd `D:\PS5PKGHub`), để `PS5PKGHub.exe` vào đó.
             2. Mở lần đầu: app tạo `config.toml` cạnh file exe và mở Notepad → sửa `ip = "…"` thành IP PS5 → lưu → mở lại app.
-            3. Làm bước firewall (1 lần) theo docs/HUONG_DAN_SU_DUNG.md mục 2.4.
+            3. Làm bước firewall (1 lần) theo `docs/HUONG_DAN_SU_DUNG.md` — Bước 4 (Phần A).
 
             Windows SmartScreen có thể cảnh báo vì exe chưa ký số: bấm *More info → Run anyway*.
             Kiểm tra file: so SHA256 với `PS5PKGHub.exe.sha256`.

@@ -188,7 +188,16 @@ def build_servers(config: Config, pkg_host: str, *, log_config: object = uvicorn
 
     common = {"log_level": "info", "log_config": log_config, "timeout_graceful_shutdown": GRACEFUL_SHUTDOWN_SECONDS}
     ui_server = _ManagedServer(uvicorn.Config(ui_app, host=config.ui.host, port=config.ui.port, **common))
-    pkg_server = _ManagedServer(uvicorn.Config(pkg_app, host=pkg_host, port=config.pkg_server.port, **common))
+    pkg_server = _ManagedServer(
+        uvicorn.Config(
+            pkg_app,
+            host=pkg_host,
+            port=config.pkg_server.port,
+            timeout_keep_alive=30,
+            access_log=False,  # pkg_server.py already logs every GET/HEAD/403/416 with range and bytes sent
+            **common,
+        )
+    )
     return ui_server, pkg_server
 
 

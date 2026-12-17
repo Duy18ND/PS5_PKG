@@ -37,7 +37,7 @@ log = logging.getLogger("ps5hub.api")
 router = APIRouter(prefix="/api")
 icons_router = APIRouter()
 
-UPLOAD_BUFFER = 4 * 1024 * 1024
+UPLOAD_BUFFER = 8 * 1024 * 1024
 DISK_MARGIN = 512 * 1024 * 1024  # keep at least this much free after an upload
 DISK_CHECK_EVERY = 128 * 1024 * 1024  # re-check free space while writing (chunked / parallel uploads)
 
@@ -370,6 +370,13 @@ def _check_magic(head: bytes, name: str) -> None:
     raise ApiError(415, "not_pkg", f"{name} không phải file PKG PS4 (sai magic \\x7fCNT)")
 
 
+def _write_all(f, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        n = f.write(view)
+        view = view[n:]
+
+
 def _close_upload(f, part_to_delete: Path | None) -> None:
     f.close()
     if part_to_delete is not None:
@@ -408,7 +415,7 @@ async def upload(request: Request, name: str = Query(..., description="tên file
         # Shielded so a cancellation cannot drop the file object the thread just opened; it is then
         # delivered at the next await, inside the try/finally below that closes and deletes it.
         with anyio.CancelScope(shield=True):
-            f = await anyio.to_thread.run_sync(lambda: part.open("xb"))
+            f = await anyio.to_thread.run_sync(lambda: part.open("xb", buffering=0))
     except BaseException as exc:
         _upload_reservations.pop(upload_id, None)
         if isinstance(exc, FileExistsError):
@@ -421,15 +428,24 @@ async def upload(request: Request, name: str = Query(..., description="tên file
     disconnected = False
     magic_checked = False
     try:
-        buf = bytearray()
+        head = bytearray()
+        chunks: list[bytes] = []
+        buffered = 0
         async for chunk in _stream_until_disconnect(request):
-            buf += chunk
-            if not magic_checked and len(buf) >= len(PKG_MAGIC):
-                _check_magic(bytes(buf[: len(PKG_MAGIC)]), base)
-                magic_checked = True
-            if len(buf) >= UPLOAD_BUFFER:
-                data, buf = bytes(buf), bytearray()
-                await anyio.to_thread.run_sync(f.write, data)
+            if not chunk:
+                continue
+            if not magic_checked:
+                head += chunk[: len(PKG_MAGIC) - len(head)]
+                if len(head) >= len(PKG_MAGIC):
+                    _check_magic(bytes(head), base)
+                    magic_checked = True
+            chunks.append(chunk)
+            buffered += len(chunk)
+            if buffered >= UPLOAD_BUFFER:
+                data = b"".join(chunks)
+                chunks.clear()
+                buffered = 0
+                await anyio.to_thread.run_sync(_write_all, f, data)
                 written += len(data)
                 if expected is not None:
                     _upload_reservations[upload_id] = max(0, expected - written)
@@ -440,10 +456,11 @@ async def upload(request: Request, name: str = Query(..., description="tên file
                         raise ApiError(507, "disk_full", f"Ổ đĩa sắp đầy (còn {free:,} byte) — đã dừng tải lên {base}")
         disconnected = request.state.upload_disconnected
         if not magic_checked and not disconnected:
-            _check_magic(bytes(buf), base)  # file shorter than the magic
-        if buf and not disconnected:
-            await anyio.to_thread.run_sync(f.write, bytes(buf))
-            written += len(buf)
+            _check_magic(bytes(head), base)  # file shorter than the magic
+        if chunks and not disconnected:
+            data = b"".join(chunks)
+            await anyio.to_thread.run_sync(_write_all, f, data)
+            written += len(data)
         ok = not disconnected and (expected is None or written == expected)
     finally:
         _upload_reservations.pop(upload_id, None)
@@ -463,6 +480,12 @@ async def upload(request: Request, name: str = Query(..., description="tên file
         raise ApiError(409, "exists", f"Đã có file {base} trong inbox") from exc
     s.catalog.log(None, "upload", "ok", f"{base} ({written:,} byte)")
     log.info("Đã nhận file tải lên: %s (%s byte)", base, f"{written:,}")
+    # File was just written and atomically renamed by us: ingest immediately instead of making the UI
+    # wait stable_seconds (5 s) for the inbox watcher.
+    try:
+        await anyio.to_thread.run_sync(s.ingestor.handle_ready, target)
+    except Exception:
+        log.exception("Lỗi khi đọc ngay file vừa tải lên %s", base)
     return {"file_name": base, "size": written}
 
 
