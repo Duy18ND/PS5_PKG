@@ -189,6 +189,13 @@ class Catalog:
 
             pkg = _row_to_package(row)
             if pkg.file_size == file_size and pkg.file_mtime_ns == mtime_ns:
+                if pkg.error and pkg.status in (
+                    PackageStatus.PARSED,
+                    PackageStatus.SENT,
+                    PackageStatus.INSTALLED_VERIFIED,
+                ):
+                    conn.execute("UPDATE packages SET error = NULL, updated_at = ? WHERE id = ?", (now, pkg.id))
+                    pkg = self._get(conn, pkg.id)
                 return RegisterResult(pkg, needs_parse=pkg.status is PackageStatus.NEW)
             if not can_transition(pkg.status, PackageStatus.NEW) and pkg.status is not PackageStatus.NEW:
                 return RegisterResult(pkg, needs_parse=False)  # in the queue: do not touch
@@ -210,17 +217,18 @@ class Catalog:
             if not can_transition(pkg.status, PackageStatus.PARSED):
                 raise InvalidTransition(pkg.status, PackageStatus.PARSED)
             if info.content_id:
-                dup = conn.execute(
-                    "SELECT id FROM packages WHERE content_id = ? AND app_ver IS ? AND id != ?"
-                    " AND status NOT IN ('new', 'invalid') LIMIT 1",
+                rows = conn.execute(
+                    "SELECT id, path FROM packages WHERE content_id = ? AND app_ver IS ? AND id != ?"
+                    " AND status NOT IN ('new', 'invalid')",
                     (info.content_id, info.app_ver, package_id),
-                ).fetchone()
+                ).fetchall()
             else:  # no CONTENT_ID (homebrew): "" would match every other id-less package
-                dup = conn.execute(
-                    "SELECT id FROM packages WHERE content_id = '' AND title_id = ? AND pkg_kind = ?"
-                    " AND app_ver IS ? AND id != ? AND status NOT IN ('new', 'invalid') LIMIT 1",
+                rows = conn.execute(
+                    "SELECT id, path FROM packages WHERE content_id = '' AND title_id = ? AND pkg_kind = ?"
+                    " AND app_ver IS ? AND id != ? AND status NOT IN ('new', 'invalid')",
                     (info.title_id, info.pkg_kind.value, info.app_ver, package_id),
-                ).fetchone()
+                ).fetchall()
+            dup = next((r for r in rows if Path(r["path"]).is_file()), None)
             if dup is not None:
                 raise DuplicatePackage(dup["id"])
 
@@ -268,6 +276,34 @@ class Catalog:
         with self._tx() as conn:
             self._get(conn, package_id)
             conn.execute("UPDATE packages SET sha256 = ? WHERE id = ?", (sha256, package_id))
+
+    def relocate(self, package_id: int, new_path: Path, *, clear_error_if: str | None = None) -> Package | None:
+        """Point an existing row at `new_path` when the portable app folder was moved/copied.
+
+        Returns None if another row already owns `new_path`. Refreshes `icon_path` to the current
+        `icons_dir` when an icon is cached.
+        """
+        new_path = Path(new_path)
+        new_key = path_key(new_path)
+        with self._tx() as conn:
+            pkg = self._get(conn, package_id)
+            clash = conn.execute(
+                "SELECT id FROM packages WHERE path_key = ? AND id != ?", (new_key, package_id)
+            ).fetchone()
+            if clash is not None:
+                return None
+            icon = self.icon_file(package_id)
+            new_icon = (
+                str(icon)
+                if (pkg.icon_path and icon.is_file())
+                else (str(pkg.icon_path) if pkg.icon_path else None)
+            )
+            new_error = None if (clear_error_if and pkg.error == clear_error_if) else pkg.error
+            conn.execute(
+                "UPDATE packages SET path = ?, path_key = ?, icon_path = ?, error = ?, updated_at = ? WHERE id = ?",
+                (str(new_path), new_key, new_icon, new_error, _now(), package_id),
+            )
+            return self._get(conn, package_id)
 
     # ------------------------------------------------------------ queries
 

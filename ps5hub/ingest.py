@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 from ps5hub.catalog import Catalog, DuplicatePackage
@@ -18,6 +19,7 @@ log = logging.getLogger("ps5hub.ingest")
 
 # Kept in the catalog when their file disappears: it is history (or the queue owns it).
 _KEEP_WHEN_REMOVED = BUSY_STATUSES | {PackageStatus.SENT, PackageStatus.INSTALLED_VERIFIED}
+REMOVED_ERROR = "File đã bị xóa/di chuyển khỏi inbox"
 
 
 class Ingestor:
@@ -83,11 +85,27 @@ class Ingestor:
         if pkg is None:
             return
         if pkg.status in _KEEP_WHEN_REMOVED:
-            self.catalog.set_error(pkg.id, "File đã bị xóa/di chuyển khỏi inbox")
+            if pkg.error == REMOVED_ERROR:
+                return
+            self.catalog.set_error(pkg.id, REMOVED_ERROR)
             self.catalog.log(pkg.id, "file", "removed", f"{Path(path).name} (giữ lại lịch sử)")
             return
         self.catalog.delete(pkg.id)
         self.catalog.log(None, "file", "removed", f"{Path(path).name} (#{pkg.id} đã xóa khỏi danh mục)")
+
+    def reconcile_inbox(self, inbox_dir: Path) -> None:
+        """Sync catalog rows with `inbox_dir` at startup (portable folder moved/copied, or files deleted while closed)."""
+        inbox_resolved = Path(inbox_dir).resolve()
+        inbox_key = os.path.normcase(str(inbox_resolved))
+        for pkg in self.catalog.list_all():
+            in_inbox = os.path.normcase(str(pkg.path.resolve().parent)) == inbox_key
+            if in_inbox and pkg.path.is_file():
+                continue
+            candidate = Path(inbox_dir) / pkg.path.name
+            if candidate.is_file() and self.catalog.relocate(pkg.id, candidate, clear_error_if=REMOVED_ERROR) is not None:
+                log.info("Đã cập nhật đường dẫn gói #%d → %s", pkg.id, candidate)
+                continue
+            self.handle_removed(pkg.path)
 
     def rescan(self, package_id: int) -> None:
         """User asked to re-read a package (e.g. after fixing an INVALID file)."""

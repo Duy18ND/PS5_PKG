@@ -189,7 +189,7 @@ Catalog(db_path, icons_dir)
   add_file(path) -> Package                      # = register_file với stat của file
   set_parsed(id, info: PkgInfo) -> Package       # NEW → PARSED; raise DuplicatePackage(existing_id)
   set_status(id, status, error=None) -> Package  # enforce ALLOWED_TRANSITIONS, atomic
-  set_error(id, error) / set_sha256(id, hex)
+  set_error(id, error) / set_sha256(id, hex) / relocate(id, new_path, clear_error_if=None) / relocate(id, new_path, clear_error_if=None)
   get(id) / require(id) / get_by_token(token) / get_by_path(path)
   list_all() / list_title(title_id) / list_grouped() -> list[TitleGroup] / list_ungrouped() / has_base(title_id)
   delete(id)                                     # xóa bản ghi + icon cache, KHÔNG xóa file .pkg
@@ -204,7 +204,7 @@ Catalog(db_path, icons_dir)
   tranh nhau QUEUED→SENDING: chỉ 1 thắng).
 - File đổi trên đĩa (size/mtime khác) → về `NEW`, **đổi token mới**, xóa metadata — trừ khi đang
   QUEUED/SENDING (giữ nguyên).
-- Trùng = cùng `content_id` + `app_ver` với gói đã đọc được (không tính NEW/INVALID).
+- Trùng = cùng `content_id` + `app_ver` với gói đã đọc được và còn file trên đĩa (không tính NEW/INVALID hoặc bản ghi lịch sử đã xóa file).
 - Icon lưu theo **id** (`<id>.png`), không theo content_id (dữ liệu không tin cậy).
 
 ### 5.6 `watcher` (T5 ✔) và `ingest` (T5 ✔)
@@ -212,7 +212,7 @@ Catalog(db_path, icons_dir)
 InboxWatcher(inbox_dir, on_ready, stable_seconds, on_removed=None, poll_interval=1.0)
   start() / stop() / scan_once()
 Ingestor(catalog, queue=None, auto_install=False)
-  handle_ready(path) / handle_removed(path) / rescan(package_id)
+  handle_ready(path) / handle_removed(path) / rescan(package_id) / reconcile_inbox(inbox_dir) / reconcile_inbox(inbox_dir)
 ```
 - Watcher **polling** (không phụ thuộc thư viện ngoài), chỉ thư mục gốc inbox, file `*.pkg`
   (bỏ `.part/.crdownload/.tmp`, `~$*`, file ẩn).
@@ -316,6 +316,8 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 | D18 | DPI v2 im lặng quá `dpi_timeout` nhưng pkg server thấy PS5 đang tải đúng gói → chờ tiếp câu trả lời thật (dừng nếu 120 s không có byte nào) | Elf Arsenal DPI v2 chỉ trả lời sau khi tải xong; vẫn 1 lệnh/lần, không đoán kết quả, gói kế tiếp không chen vào lúc PS5 đang tải |
 | D19 | `netdiag.py`: trước mỗi lệnh cài kiểm tra đường tới PS5 vẫn đi qua IP của pkg server (sai → không gửi, tạm dừng); UI hiện cảnh báo Firewall/mạng Public đọc từ Windows (PowerShell chỉ đọc, chạy nền, cache 60 s) | Pkg server chỉ bind 1 IP lúc mở app; Windows hay đổi dây LAN về Public → PS5 báo 0x80431068 mà tool không thấy request nào |
 | D20 | Update/DLC chỉ vào hàng đợi không cần hỏi khi Base đã QUEUED/SENDING/SENT; gói lỗi mà còn gói cùng game đang chờ → tạm dừng | Hàng đợi rảnh thì gói bấm trước đi trước: DLC từng tới PS5 trước Base |
+| D21 | `Ingestor.reconcile_inbox` chạy lúc `Services.start()` (trước queue + watcher): tự `relocate` đường dẫn khi thư mục portable bị dời/chép, dọn gói chưa cài đã bị xóa lúc tắt app; kiểm tra trùng bỏ qua bản ghi lịch sử đã mất file trên đĩa | App `.exe` dạng portable lưu đường dẫn tuyệt đối trong SQLite: dời thư mục từng làm gói cũ thành "mất file" và gói thật bị đánh `INVALID` ("Trùng với gói #1") |
+| D21 | Khi mở app, `Ingestor.reconcile_inbox` đồng bộ lại đường dẫn SQLite với `inbox_dir` trước khi chạy queue/watcher (tự cập nhật `path`/`icon_path` khi di chuyển/sao chép thư mục portable, hoặc dọn bản ghi file đã xóa lúc tắt app); kiểm tra trùng chỉ tính gói còn file trên đĩa | Di chuyển thư mục portable (`D:\BAITAP\PS5` → `D:\BAITAP\Tool\PS5`) trước đây làm bản ghi cũ kẹt đường dẫn cũ và đánh gói thật trong `inbox/` thành `INVALID` ("Trùng với gói #1") |
 
 ## 10. Câu hỏi mở
 

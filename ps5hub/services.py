@@ -122,6 +122,8 @@ class Services:
     def start(self) -> None:
         if self.netdiag is not None:
             self.network_warnings()  # first check in the background; problems are logged at startup
+        if self.watcher is not None:
+            self.ingestor.reconcile_inbox(self.config.paths.inbox_dir)
         if self.queue is not None:
             self.queue.start()
         if self.watcher is not None:

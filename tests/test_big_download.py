@@ -273,17 +273,21 @@ class _DownloadingDpiHandler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self) -> None:
+        import http.client
         import json
-        import urllib.request
+        from urllib.parse import urlsplit
 
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        url = json.loads(body)["url"]
+        parts = urlsplit(json.loads(body)["url"])
         size = self.server.size
         step = 64 * 1024
         for start in range(0, size, step):
-            req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{min(size, start + step) - 1}"})
-            with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310 - loopback test server
-                resp.read()
+            conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
+            try:
+                conn.request("GET", parts.path, headers={"Range": f"bytes={start}-{min(size, start + step) - 1}"})
+                conn.getresponse().read()
+            finally:
+                conn.close()
             time.sleep(self.server.chunk_delay)
         reply = b'{"res":"0"}'
         self.send_response(200)
@@ -299,7 +303,7 @@ def test_end_to_end_big_package(tmp_path: Path, raw_config) -> None:
     from ps5hub.main import _ManagedServer
     from ps5hub.services import download_url
 
-    size = 20 * 64 * 1024  # 20 chunks × 0.1 s ≈ 2 s of "download" > dpi_timeout 1 s
+    size = 30 * 64 * 1024  # 30 chunks × 0.1 s ≈ 3 s of "download" > dpi_timeout 1.5 s
     pkg_port = _free_port()
     raw_config["pkg_server"].update({"bind_host": "127.0.0.1", "port": pkg_port})
     cfg = parse_config(raw_config, base_dir=tmp_path)
@@ -320,7 +324,7 @@ def test_end_to_end_big_package(tmp_path: Path, raw_config) -> None:
     dpi_srv.size, dpi_srv.chunk_delay = size, 0.1
     threading.Thread(target=dpi_srv.serve_forever, daemon=True).start()
 
-    dpi = _client(dpi_srv, timeout=1.0)
+    dpi = _client(dpi_srv, timeout=1.5)
     q = InstallQueue(
         catalog,
         dpi,
@@ -339,9 +343,9 @@ def test_end_to_end_big_package(tmp_path: Path, raw_config) -> None:
         assert progress is not None and progress.covered == size
     finally:
         q.stop()
-        server.should_exit = True
         dpi_srv.shutdown()
         dpi_srv.server_close()
+        server.should_exit = True
 
 
 def _free_port() -> int:
