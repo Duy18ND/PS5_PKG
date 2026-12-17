@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ps5hub"
-version = "0.3.3"
+version = "0.3.4"
 description = "PS5 PKG Hub — PC-side LAN tool that catalogs PS4 .pkg files and pushes them to etaHEN DPI"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

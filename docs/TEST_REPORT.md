@@ -1,6 +1,6 @@
 # Báo cáo kiểm thử tích hợp T9 — PS5 PKG Hub
 
-> **Phiên bản:** `0.3.3` (đồng bộ thư mục portable + tối ưu tốc độ truyền/upload `2026-12-17`)  
+> **Phiên bản:** `0.3.4` (MIT LICENSE + Windows VersionInfo `.exe` + đồng bộ thư mục portable + tối ưu tốc độ truyền/upload `2026-12-17`)  
 > **Môi trường PC:** Windows 11 · Python 3.13.14 · `PS5PKGHub.exe` (PyWebView/WebView2 + PyInstaller) · `426 passed` (`pytest`)  
 > **Môi trường PS5:** Firmware `10.40` · `etaHEN` (`Elf Arsenal — DPI v2`, cổng HTTP `12800`, `POST /api/install`)  
 > **Mô hình mạng:** Dây LAN nối thẳng PS5 (`192.168.13.2/24`) ↔ PC (`192.168.13.1/24`), không ICS / không chia sẻ internet (xem [docs/PS5_ENV.md](PS5_ENV.md)).

@@ -32,7 +32,7 @@ Tool Windows giúp quản lý file `.pkg` (PS4) trên PC và cài trực tiếp 
 ## Tài liệu
 
 - **[Hướng dẫn sử dụng chi tiết (có ảnh từng bước & xử lý lỗi)](docs/HUONG_DAN_SU_DUNG.md)**
-- [Kiến trúc hệ thống](docs/ARCHITECTURE.md) · [Tiến độ dự án](PROGRESS.md)
+- [Kiến trúc hệ thống](docs/ARCHITECTURE.md) · [Tiến độ dự án](PROGRESS.md) · [Giấy phép MIT](LICENSE)
 
 ```powershell
 # Chạy bộ test (dev)

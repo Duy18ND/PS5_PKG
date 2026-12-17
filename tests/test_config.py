@@ -87,3 +87,11 @@ def test_auto_bind_host_resolves_for_loopback_ps5(tmp_path: Path, raw_config: di
     raw_config["pkg_server"]["bind_host"] = "auto"
     cfg = parse_config(raw_config, base_dir=tmp_path)
     assert cfg.pkg_server_host() == "127.0.0.1"
+
+
+def test_load_config_accepts_utf8_bom(tmp_path: Path) -> None:
+    """Windows Notepad / PowerShell 5.1 may save config.toml with a UTF-8 BOM."""
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_bytes(b"\xef\xbb\xbf[ps5]\nip = \"192.168.13.2\"\n")
+    cfg = load_config(cfg_path)
+    assert cfg.ps5.ip == "192.168.13.2"
