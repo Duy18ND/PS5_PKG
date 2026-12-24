@@ -244,6 +244,8 @@ dpi_unavailable · file_missing · bad_name · exists · too_large · incomplete
 | GET | `/api/games` | `{"titles": [nhóm theo CUSA, gói theo thứ tự cài], "others": [gói chưa có metadata]}` |
 | GET | `/api/packages/{id}` | 1 gói (không bao giờ lộ token) |
 | DELETE | `/api/packages/{id}` | xóa khỏi danh mục, giữ file; 409 nếu đang QUEUED/SENDING |
+| POST | `/api/packages/{id}/delete-file` | T14: chuyển `.pkg` vào Thùng rác (SHFileOperationW + FOF_ALLOWUNDO, Windows hỏi trước khi xóa hẳn) rồi xóa khỏi danh mục; chỉ khi SENT/INSTALLED_VERIFIED, file nằm trong inbox, PS5 không đang tải (409 invalid_state / file_missing / outside_inbox / busy / trash_failed) |
+| GET | `/api/ps5/library?refresh=` | T14: game đã cài trên PS5 — **chỉ đọc** `/system_data/priv/mms/app.db` (`tbl_contentinfo`) qua FTP PS5 (passive, cổng `ps5.ftp_port`), cache 60 s (refresh ≥ 10 s), không bao giờ 500; tắt bằng `ps5.library_check = false` |
 | POST | `/api/packages/{id}/rescan` | đọc lại file; 409 file_missing |
 | POST | `/api/packages/{id}/install` | body `{"confirm_missing_base": bool}`; 409 missing_base → hỏi người dùng |
 | POST | `/api/packages/{id}/cancel` | bỏ khỏi hàng đợi → PARSED |

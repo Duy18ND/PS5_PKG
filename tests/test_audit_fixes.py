@@ -440,3 +440,38 @@ def test_closing_app_during_ps5_download_is_quick(tmp_path: Path, raw_config: di
     assert not server.is_alive()  # before the fix: still alive 140 s later
     assert elapsed < GRACEFUL_SHUTDOWN_SECONDS + 5  # before the fix: 20 s
     assert not desktop.port_in_use("127.0.0.1", cfg.ui.port)  # reopening the app works at once
+
+
+def test_refusal_after_header_read_blames_ps5_not_firewall(tmp_path: Path) -> None:
+    """2026-12-23: PS5 read the 64 KB header, then DPI answered HTTP 500 'install failed'."""
+    catalog = _catalog(tmp_path)
+    tracker = DownloadTracker()
+
+    class HeaderThenRefuse(_Dpi):
+        def submit_install(self, url: str, keep_waiting=None) -> SubmitResult:
+            self.submitted.append(url)
+            token = url.rsplit("/", 1)[-1]
+            tracker.stream_started(token, 10 * 1024 * 1024)
+            tracker.bytes_sent(token, 0, 65536)
+            tracker.stream_ended(token)
+            return SubmitResult(False, "DPI v2 từ chối (HTTP 500): install failed", '{"res":"-1","error":"install failed"}')
+
+    dpi = HeaderThenRefuse()
+    q = _queue(catalog, dpi, downloads=tracker)
+    q.start()
+    try:
+        a = _add(catalog, tmp_path)
+        q.enqueue(a)
+        _wait(lambda: catalog.get(a).status is S.FAILED)
+        err = catalog.get(a).error
+        assert err.startswith("DPI v2 từ chối (HTTP 500)")
+        assert "64 KB" in err and "PS5 đã nhận gói nhưng chưa tải" in err and "Firewall" not in err
+        assert len(dpi.submitted) == 1  # never retried automatically
+    finally:
+        q.stop()
+
+
+def test_human_bytes() -> None:
+    assert queue_core._human_bytes(65536) == "64 KB"
+    assert queue_core._human_bytes(5 * 1024**2) == "5.0 MB"
+    assert queue_core._human_bytes(3 * 1024**3) == "3.00 GB"

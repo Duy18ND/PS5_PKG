@@ -24,6 +24,8 @@ Tool Windows giúp quản lý file `.pkg` (PS4) trên PC và cài trực tiếp 
 
 `Kéo-thả .pkg vào PC` → `Tool gửi URL nội bộ cho etaHEN DPI v2` → `PS5 tự tải stream qua LAN (cổng 8800)` → `Tự cài lên màn hình chính PS5 (chơi với kstuff)`
 
+Sau khi cài: thẻ game hiện **Đã có trên PS5** (tool chỉ *đọc* danh sách game của PS5 qua FTP etaHEN) · **Xóa file trên PC** chuyển `.pkg` vào Thùng rác để trống ổ · **Ẩn khỏi danh sách** chỉ ẩn trong tool. Xóa game trên PS5: làm trên PS5 (Options → Xóa).
+
 ## Lưu ý an toàn
 
 - **PS5:** tắt Auto-Update, tắt Rest Mode, không đăng nhập PSN, chặn internet (khuyên dùng dây LAN thẳng PS5 ↔ PC).

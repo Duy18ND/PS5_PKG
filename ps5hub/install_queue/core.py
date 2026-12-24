@@ -51,6 +51,15 @@ NO_DOWNLOAD_HINT = (
     "sang Public) hoặc dây LAN/IP sai: xem cảnh báo mạng trên app, làm lại Bước 4 (Phần A) trong Hướng dẫn"
 )
 NO_DOWNLOAD_PAUSE = "PS5 không tải được file từ PC — xử lý Firewall/mạng (xem gói bị lỗi) rồi bấm Tiếp tục"
+# DPI refused after the PS5 DID fetch part of the file (seen 2026-12-23 on PS5 10.40: header read 64 KB × 8,
+# ~90 s later {"res":"-1","error":"install failed"}) → network/PC are fine; PS5 logs showed the BGFT task was
+# created but never started (queued behind/blocked on the PS5 side, see docs/PS5_ENV.md "Lần cài thử 4").
+PS5_REJECTED_HINT = (
+    "PS5 đã đọc được {done} của file nên mạng/PC không lỗi — PS5 đã nhận gói nhưng chưa tải: mở Downloads/Uploads "
+    "trên PS5, nếu gói nằm 'Đang chờ' thì hủy mục tải khác đang kẹt (bản cập nhật/game cũ không chạy) hoặc chọn gói "
+    "→ bắt đầu tải; xem thêm thông báo/mã lỗi và dung lượng SSD rồi bấm Thử lại. Vẫn lỗi: gói có thể không phải "
+    "fPKG hoặc bị hỏng"
+)
 SAME_TITLE_PAUSE = "Gói #{id} lỗi — tạm dừng để không gửi Update/DLC của game này trước Base. Xử lý rồi bấm Tiếp tục"
 # A base in one of these states will be installed before (or was installed before) a new update/DLC.
 _BASE_READY = (S.SENT, S.INSTALLED_VERIFIED, S.QUEUED, S.SENDING)
@@ -353,8 +362,11 @@ class InstallQueue:
             log.info("PS5 đã nhận lệnh cài #%d %s", pkg.id, pkg.path.name)
         else:
             message = result.message
+            progress = self.downloads.progress(pkg.token) if self.downloads is not None else None
             if self._never_fetched(pkg.token):
                 message = f"{message} — {NO_DOWNLOAD_HINT}"
+            elif progress is not None and progress.covered < progress.size:
+                message = f"{message} — {PS5_REJECTED_HINT.format(done=_human_bytes(progress.covered))}"
             self._fail(pkg.id, message, raw=result.raw)
 
     def _fail(self, package_id: int, message: str, pause: str | None = None, raw: str = "") -> None:
@@ -435,3 +447,12 @@ def _next_job(pending: list[_Job]) -> _Job:
     if first.title_id is None:
         return first
     return min((j for j in pending if j.title_id == first.title_id), key=lambda j: j.sort_key)
+
+
+def _human_bytes(n: int) -> str:
+    """'64 KB', '1.5 MB' — short sizes for error messages shown to the user."""
+    if n < 1024 * 1024:
+        return f"{max(1, round(n / 1024))} KB"
+    if n < 1024**3:
+        return f"{n / 1024**2:.1f} MB"
+    return f"{n / 1024**3:.2f} GB"

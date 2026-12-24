@@ -19,6 +19,7 @@ from ps5hub.ingest import Ingestor
 from ps5hub.install_queue import InstallQueue
 from ps5hub.models import SERVABLE_STATUSES
 from ps5hub.netdiag import NetworkDiagnostics, route_problem
+from ps5hub.ps5library import DISABLED, LibrarySnapshot, Ps5Library, ftp_fetcher
 from ps5hub.server.downloads import DownloadTracker
 from ps5hub.server.pkg_server import build_download_url, download_name
 from ps5hub.watcher import InboxWatcher
@@ -56,6 +57,7 @@ class Services:
     unavailable_reason: str | None = None  # why dpi/queue is None
     downloads: DownloadTracker = field(default_factory=DownloadTracker)  # what the PS5 fetched (pkg server)
     netdiag: NetworkDiagnostics | None = None  # route / Windows Firewall warnings for the UI
+    library: Ps5Library | None = None  # read-only view of the games installed on the PS5 (FTP)
     _ping_lock: threading.Lock = field(default_factory=threading.Lock)
     _ping_cache: tuple[float, bool] | None = None
 
@@ -108,6 +110,16 @@ class Services:
         except Exception:  # diagnostics must never break the status endpoint
             log.exception("Lỗi khi kiểm tra mạng")
             return []
+
+    def ps5_library(self, *, refresh: bool = False) -> LibrarySnapshot:
+        """Games installed on the PS5 (read-only, cached). Never raises."""
+        if self.library is None:
+            return DISABLED
+        try:
+            return self.library.snapshot(refresh=refresh)
+        except Exception:  # the library view must never break the UI
+            log.exception("Lỗi khi đọc danh sách game trên PS5")
+            return LibrarySnapshot(available=False, reason="Lỗi khi đọc danh sách game trên PS5 (xem log)")
 
     def _queue_sending(self) -> bool:
         if self.queue is None:
@@ -186,4 +198,9 @@ def build_services(config: Config, pkg_host: str, with_watcher: bool = True) -> 
         unavailable_reason=reason,
         downloads=downloads,
         netdiag=NetworkDiagnostics(pkg_host, config.ps5.ip, check_route=auto_host),
+        library=(
+            Ps5Library(ftp_fetcher(config.ps5.ip, config.ps5.ftp_port), config.paths.data_dir / "tmp")
+            if config.ps5.library_check
+            else None
+        ),
     )

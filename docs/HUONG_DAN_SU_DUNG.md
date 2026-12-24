@@ -69,6 +69,10 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
   -Protocol TCP -LocalPort 8800 -RemoteAddress 192.168.13.2 -Profile Private
 ```
 
+> **Máy này đã cài sẵn tác vụ tự sửa** `PS5 PKG Hub - LAN PS5 Private` (Task Scheduler): mỗi khi dây LAN kết nối lại, nó tự đặt `Ethernet 2` về Private sau vài giây. Gỡ (Admin): `schtasks /Delete /TN "PS5 PKG Hub - LAN PS5 Private" /F`.
+>
+> **Không rút dây LAN / tắt-bật card mạng khi PS5 đang bật**: DPI v2 trên PS5 sẽ ngừng nhận lệnh (app báo PS5 Offline dù PS5 vẫn chạy) → phải chạy lại Elf Arsenal/etaHEN trên PS5.
+
 > **Windows hay tự đổi dây LAN về `Public`** (sau khi rút/cắm dây, đổi driver, cập nhật Windows). Khi đó app hiện
 > khung đỏ **"PS5 có thể không tải được file từ PC"** và PS5 báo lỗi `0x80431068`. Chỉ cần chạy lại dòng
 > `Set-NetConnectionProfile ...` ở trên (PowerShell Admin), rồi bấm **Tiếp tục** trong app.
@@ -111,7 +115,10 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
 ![Tab Nhật ký hoạt động](images/05-logs.png)
 
 - Nhìn sang TV **PS5** → vào **Downloads / Notifications** chờ cài hoàn tất → **bấm vào icon game ngay trên màn hình chính PS5 để chơi!**
-- Cài xong có thể bấm **Gỡ** trên app rồi tự xóa file `.pkg` trong `inbox\` nếu muốn trống ổ PC.
+- Thẻ game hiện nhãn **`Đã có trên PS5`** khi game đã nằm trong thư viện PS5 (tool **chỉ đọc** danh sách game của PS5 qua FTP của etaHEN, khoảng 1 phút/lần — không ghi hay xóa gì trên PS5). PS5 tắt / chưa chạy etaHEN thì nhãn này tạm ẩn.
+- Cài xong muốn trống ổ PC: bấm **`Xóa file trên PC`** → file `.pkg` được chuyển vào **Thùng rác** của Windows (lỡ tay vẫn khôi phục được; game trên PS5 giữ nguyên).
+- **`Ẩn khỏi danh sách`** chỉ ẩn gói trong tool — **không** xóa game trên PS5, **không** xóa file trên PC.
+- **Xóa game trên PS5**: làm trên PS5 (chọn game → nút **Options** → **Xóa**). Tool không gỡ cài được game vì DPI v2 chỉ có lệnh cài.
 
 ---
 
@@ -121,6 +128,7 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
 | :--- | :--- |
 | **`PS5 Offline`** (đỏ) | PS5 chưa chạy `etaHEN` / chưa bật DPI v2, hoặc sai IP trong `config.toml`. |
 | Khung đỏ **`PS5 có thể không tải được file từ PC`**, hoặc lỗi **`… PS5 chưa tải byte nào từ PC`** (PS5 báo `0x80431068`) | Windows Firewall chặn cổng `8800` — thường do Windows đã đổi dây LAN về **Public** → chạy lại **Bước 4 (Phần A)** rồi bấm **Tiếp tục**. |
+| **`… PS5 đã đọc được 64 KB của file … PS5 đã nhận gói nhưng chưa tải`** (DPI trả `{"res":"-1","error":"install failed"}`) | Mạng/PC đã ổn: PS5 đã nhận gói (tạo mục tải) nhưng hàng tải của PS5 không chạy. Mở **Downloads/Uploads** trên PS5 → nếu gói nằm **Đang chờ**: hủy mục tải khác đang kẹt (bản cập nhật/game cũ không bao giờ chạy xong) hoặc chọn gói → bắt đầu tải. App vẫn phát file nên PS5 tải được ngay. Xem thêm thông báo/mã lỗi, dung lượng SSD → bấm **Thử lại**. Vẫn lỗi: gói có thể không phải fPKG (bản PSN gốc) hoặc bị hỏng → dùng bản fPKG khác. |
 | **`Đường mạng tới PS5 đã đổi`** / **`PS5 không cùng mạng với IP PC`** | Mở app lúc dây LAN tới PS5 chưa cắm (app đã chọn IP Wi-Fi) → cắm dây, **tắt app rồi mở lại**. App không gửi lệnh nào khi gặp lỗi này. |
 | **`… là PKG định dạng PS5`** | File `.pkg` gốc của PS5 (`\x7fFIH`, ví dụ gói unlock/DLC PS5) — tool chỉ cài được **PKG PS4** (fPKG `CUSA…`). |
 | **`PS5 đã tải x% rồi ngừng…`** | Đầy ổ SSD PS5, lỏng dây LAN, hoặc PS5 bị tắt giữa chừng → kiểm tra trên PS5 rồi bấm **Cài lại**. |

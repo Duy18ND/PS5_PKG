@@ -11,6 +11,9 @@
   const STATUS_POLL_MS = 15000; // each status poll may open an empty TCP connection to DPI on the PS5
   const DATA_POLL_MS = 4000;
   const FAST_POLL_MS = 2000;
+  // Installed-games list read from the PS5 over FTP (server caches it 60 s); rare on purpose.
+  const LIBRARY_POLL_MS = 60000;
+  const LIBRARY_AFTER_INSTALL_MS = 8000; // the PS5 writes its library a few seconds after an install
   const SAFE_ICON_RE = /^\/icons\/\d+\.png$/;
 
   const KIND_LABELS = {
@@ -35,6 +38,8 @@
     activeTab: "games",
     config: null,
     ps5Status: null,
+    library: null,
+    lastQueueBusy: false,
     games: { titles: [], others: [] },
     gamesLoaded: false,
     gamesError: null,
@@ -61,12 +66,14 @@
     pollTimers: {
       status: null,
       data: null,
+      library: null,
     },
     inFlight: {
       status: false,
       games: false,
       queue: false,
       logs: false,
+      library: false,
     },
   };
 
@@ -219,7 +226,8 @@
       $("btn-confirm-cancel").textContent = opts.cancelLabel || "Hủy";
       $("confirm-modal").hidden = false;
       document.body.classList.add("modal-open");
-      okBtn.focus();
+      // Destructive dialogs start on "Giữ lại": a stray Enter must never delete anything.
+      (opts.danger ? $("btn-confirm-cancel") : okBtn).focus();
     });
   }
 
@@ -692,6 +700,34 @@
     return pct === null ? null : { label: "PS5 tải " + pct.toFixed(0) + "%", cls: "badge--info" };
   }
 
+  // true / false = on the PS5 or not (from its library); null = unknown (FTP off, never read).
+  function libraryHas(titleId) {
+    const lib = state.library;
+    if (!lib || !lib.titles || !titleId) return null;
+    if (!lib.available && !lib.checked_at) return null;
+    return Object.prototype.hasOwnProperty.call(lib.titles, String(titleId).toUpperCase());
+  }
+
+  function libraryBadge(titleId) {
+    const has = libraryHas(titleId);
+    if (has === null) return null;
+    const lib = state.library;
+    const when = lib.checked_at ? " (đọc lúc " + formatTime(lib.checked_at) + ")" : "";
+    const stale = lib.available ? "" : " — danh sách cũ, hiện không đọc được PS5";
+    return el("span", {
+      className: has ? "badge badge--ok" : "badge badge--neutral",
+      text: has ? "Đã có trên PS5" : "Chưa có trên PS5",
+      title: (has ? "Game này đang được cài trên PS5" : "Không thấy game này trong thư viện PS5") + when + stale,
+    });
+  }
+
+  function libraryStatsText() {
+    const lib = state.library;
+    if (!lib) return "";
+    if (lib.available) return " · PS5: " + (lib.ps4_count || 0) + " game PS4 đã cài";
+    return lib.checked_at ? " · PS5: danh sách cũ" : "";
+  }
+
   function buildPackageRow(pkg, opts) {
     const isDuplicate =
       pkg.status === "invalid" && typeof pkg.error === "string" && pkg.error.toLowerCase().includes("trùng");
@@ -792,14 +828,29 @@
       );
     }
 
-    if (pkg.status !== "queued" && pkg.status !== "sending") {
+    if ((pkg.status === "sent" || pkg.status === "installed_verified") && pkg.file_exists) {
       actionNodes.push(
         el("button", {
           className: "btn btn--danger-ghost btn--xs",
           type: "button",
-          text: "Gỡ",
+          text: "Xóa file trên PC",
           disabled: busy,
-          title: "Gỡ khỏi danh mục (file .pkg gốc vẫn giữ nguyên)",
+          title: "Chuyển file .pkg vào Thùng rác để trống ổ PC (game trên PS5 giữ nguyên)",
+          onClick: function () {
+            handleDeleteFile(pkg);
+          },
+        })
+      );
+    }
+
+    if (pkg.status !== "queued" && pkg.status !== "sending") {
+      actionNodes.push(
+        el("button", {
+          className: "btn btn--ghost btn--xs",
+          type: "button",
+          text: "Ẩn khỏi danh sách",
+          disabled: busy,
+          title: "Chỉ ẩn trong tool — không xóa game trên PS5, không xóa file .pkg trên PC",
           onClick: function () {
             handleDeletePackage(pkg);
           },
@@ -838,6 +889,7 @@
       isInstallAvailable(),
       Array.from(state.busyPackages).sort(),
       Array.from(state.busyTitles).sort(),
+      state.library ? [state.library.available, state.library.checked_at, Object.keys(state.library.titles || {}).sort()] : null,
       // "PS5 tải x%" badge of the package being sent (changes without the games list changing)
       state.queue && state.queue.current ? [state.queue.current.id, downloadPercent(state.queue.current)] : null,
     ]);
@@ -861,7 +913,13 @@
 
     $("badge-games-count").textContent = String(titles.length + others.length);
     $("catalog-stats").textContent =
-      titles.length + " game · " + totalPackages + " gói · " + formatBytes(totalBytes);
+      titles.length + " game · " + totalPackages + " gói · " + formatBytes(totalBytes) + libraryStatsText();
+    $("catalog-stats").title =
+      state.library && !state.library.available && state.library.reason
+        ? state.library.reason
+        : state.library && state.library.available
+          ? "Thư viện PS5 có " + state.library.count + " mục (game PS5, ứng dụng, homebrew…)"
+          : "";
 
     $("games-loading").hidden = state.gamesLoaded || Boolean(state.gamesError);
 
@@ -913,7 +971,7 @@
         el("div", { className: "game-card__sub" }, [
           el("span", { className: "cusa-tag mono", text: group.title_id }),
           el("span", { className: "mono", text: pkgs.length + " gói · " + formatBytes(group.total_size) }),
-        ]),
+        ].concat(libraryBadge(group.title_id) || [])),
       ];
       if (headActions.length > 0) {
         metaChildren.push(el("div", { className: "game-card__head-actions" }, headActions));
@@ -1322,12 +1380,14 @@
 
   async function handleDeletePackage(pkg) {
     const confirmed = await openConfirmDialog({
-      title: "Gỡ gói khỏi danh mục?",
-      message: "Gỡ “" + (pkg.title || pkg.file_name) + "” khỏi danh mục hiển thị?",
-      detail: "File gốc (" + pkg.file_name + ") trên ổ cứng PC vẫn được giữ nguyên, không bị xóa.",
-      okLabel: "Gỡ khỏi danh mục",
+      title: "Ẩn gói khỏi danh sách?",
+      message: "Ẩn “" + (pkg.title || pkg.file_name) + "” khỏi danh sách của tool?",
+      detail:
+        "Chỉ ẩn trong tool: game trên PS5 KHÔNG bị xóa, file " + pkg.file_name + " trên PC vẫn giữ nguyên. " +
+        "Muốn xóa game trên PS5: chọn game trên PS5 → nút Options → Xóa.",
+      okLabel: "Ẩn khỏi danh sách",
       cancelLabel: "Giữ lại",
-      danger: true,
+      danger: false,
     });
     if (!confirmed) return;
 
@@ -1337,10 +1397,44 @@
       await apiFetch("/api/packages/" + encodeURIComponent(pkg.id), {
         method: "DELETE",
       });
-      showToast("Đã gỡ khỏi danh mục (file gốc vẫn giữ nguyên)", "ok");
+      showToast("Đã ẩn khỏi danh sách (game trên PS5 và file trên PC giữ nguyên)", "ok");
       await refreshGamesAndQueue();
     } catch (err) {
-      showToast(err.message || "Không thể gỡ gói", "danger");
+      showToast(err.message || "Không thể ẩn gói", "danger");
+    } finally {
+      state.busyPackages.delete(pkg.id);
+      renderGames();
+    }
+  }
+
+  async function handleDeleteFile(pkg) {
+    const onPs5 = libraryHas(pkg.title_id);
+    const warn =
+      onPs5 === false
+        ? " ⚠ Danh sách game của PS5 hiện KHÔNG có game này — nếu xóa file, muốn cài lại phải chép lại file."
+        : "";
+    const confirmed = await openConfirmDialog({
+      title: "Xóa file .pkg trên PC?",
+      message: "Chuyển “" + pkg.file_name + "” (" + formatBytes(pkg.file_size) + ") vào Thùng rác?",
+      detail:
+        "Game đã cài trên PS5 giữ nguyên. Lỡ tay có thể khôi phục từ Thùng rác của Windows " +
+        "(nếu file quá lớn so với Thùng rác, Windows sẽ hỏi trước khi xóa hẳn)." + warn,
+      okLabel: "Chuyển vào Thùng rác",
+      cancelLabel: "Giữ lại",
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    state.busyPackages.add(pkg.id);
+    renderGames();
+    try {
+      const res = await apiFetch("/api/packages/" + encodeURIComponent(pkg.id) + "/delete-file", {
+        method: "POST",
+      });
+      showToast("Đã chuyển vào Thùng rác, trống thêm " + formatBytes(res && res.freed_bytes), "ok");
+      await refreshGamesAndQueue();
+    } catch (err) {
+      showToast(err.message || "Không xóa được file", "danger");
     } finally {
       state.busyPackages.delete(pkg.id);
       renderGames();
@@ -1758,11 +1852,40 @@
     }
   }
 
+  async function fetchLibrary(opts) {
+    if (state.inFlight.library) return;
+    state.inFlight.library = true;
+    try {
+      const refresh = Boolean(opts && opts.refresh);
+      state.library = await apiFetch("/api/ps5/library" + (refresh ? "?refresh=true" : ""));
+    } catch (_) {
+      // keep the last known library on a transient hiccup
+    } finally {
+      state.inFlight.library = false;
+      if (state.gamesLoaded) renderGames();
+    }
+  }
+
+  function scheduleLibraryPoll(delayMs, refresh) {
+    window.clearTimeout(state.pollTimers.library);
+    state.pollTimers.library = window.setTimeout(async function () {
+      if (!document.hidden) {
+        await fetchLibrary({ refresh: Boolean(refresh) });
+      }
+      scheduleLibraryPoll(LIBRARY_POLL_MS, false);
+    }, delayMs);
+  }
+
   async function fetchQueue() {
     if (state.inFlight.queue) return;
     state.inFlight.queue = true;
     try {
       state.queue = await apiFetch("/api/queue");
+      const busy = Boolean(state.queue && state.queue.current);
+      if (state.lastQueueBusy && !busy) {
+        scheduleLibraryPoll(LIBRARY_AFTER_INSTALL_MS, true); // an install just ended: re-read the PS5 soon
+      }
+      state.lastQueueBusy = busy;
     } catch (_) {
       // keep last known queue state
     } finally {
@@ -1795,7 +1918,7 @@
   }
 
   async function refreshAll() {
-    await Promise.all([fetchPs5Status(), fetchGames(), fetchQueue(), fetchLogs()]);
+    await Promise.all([fetchPs5Status(), fetchGames(), fetchQueue(), fetchLogs(), fetchLibrary()]);
   }
 
   function scheduleStatusPoll() {
@@ -1933,6 +2056,7 @@
     await refreshAll();
     scheduleStatusPoll();
     scheduleDataPoll();
+    scheduleLibraryPoll(LIBRARY_POLL_MS, false);
   }
 
   if (document.readyState === "loading") {

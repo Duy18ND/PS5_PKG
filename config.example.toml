@@ -22,6 +22,10 @@ dpi_v2_submit_path = "/api/install"
 dpi_v2_submit_method = "POST"
 dpi_v2_submit_body = '{"url": "{url}"}'
 dpi_v2_submit_content_type = "application/json"
+# Xem game nào đã có trên PS5 (nhãn "Đã có trên PS5"): tool CHỈ ĐỌC danh sách game của PS5 qua FTP
+# (etaHEN / Elf Arsenal, chế độ passive), không bao giờ ghi hay xóa gì trên PS5. false = tắt.
+library_check = true
+ftp_port = 2121
 
 [ui]
 # Giao diện web + API quản lý. CHỈ được là loopback: không máy nào khác trong LAN truy cập được.

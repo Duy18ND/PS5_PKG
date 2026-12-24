@@ -65,6 +65,7 @@ def test_js_only_calls_real_api_endpoints() -> None:
     expected_prefixes = (
         "/api/config",
         "/api/ps5/status",
+        "/api/ps5/library",
         "/api/games",
         "/api/packages/",
         "/api/titles/",
@@ -86,6 +87,8 @@ def test_js_only_calls_real_api_endpoints() -> None:
         '@router.post("/packages/{package_id}/cancel")',
         '@router.post("/packages/{package_id}/rescan")',
         '@router.delete("/packages/{package_id}")',
+        '@router.post("/packages/{package_id}/delete-file")',
+        '@router.get("/ps5/library")',
         '@router.get("/queue")',
         '@router.post("/queue/pause")',
         '@router.post("/queue/resume")',

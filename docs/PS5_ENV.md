@@ -67,3 +67,33 @@ Quan sát:
 - PS5 thêm query `?product=028A&serverIpAddr=<PC>&r=0000000N` vào URL — server bỏ qua query, OK.
 - **DPI v2 chỉ trả lời sau khi tải xong** → với gói lớn sẽ vượt `dpi_timeout` (10 s). **Đã xử lý** (v0.3.0): tool chờ tiếp chừng nào PS5 còn tải gói đó, xem docs/ARCHITECTURE.md.
 - ⏳ Chờ người dùng xác nhận trên màn hình PS5: PS5-Xplorer có trong thư viện và mở được.
+
+### Lần cài thử 4 — 7th Sector / Outlast (fPKG game) — ❌ kẹt hàng tải PS5 (2026-12-23)
+- Lỗi đầu: "PS5 chưa tải byte nào" = Windows đổi `Ethernet 2` về **Public** → đặt lại Private → PS5 tải được.
+- Sau đó: PS5 đọc header 64 KB rồi ngừng, ~90 s sau DPI trả HTTP 500 `{"res":"-1","error":"install failed"}`.
+- Chẩn đoán qua **FTP PS5 cổng 2121, chế độ passive** (`curl --ftp-pasv`, chỉ đọc):
+  - `/data/logs/arsenal-*.log` (log Elf Arsenal + KLOG): DPI xóa bản cũ → `DbgInstall` OK → BGFT tạo
+    tác vụ `state=1,runstate=2` → `[hbinst] queued to BGFT via InstallByPackage(url)` → **BGFT không bao giờ
+    bắt đầu tải** → 90 s sau `install_pkg_thread … rc=0xffffffff via=4`. Đồng hồ PS5 nhanh hơn PC ~1h09m.
+  - `/system_data/priv/mms/bgft.db` (`tbl_downloads`, `tbl_summary`): tác vụ game ở `status=1000` (chờ,
+    0 byte), `download_inprogress=3`; có mục cũ `UP1004-CUSA03041` (20,6 GB, `status=1015`, kẹt từ 2026-10-24,
+    game chưa cài). PS5-Xplorer (`status=1036`) là mục đã xong.
+  - Dung lượng (KLOG `STORAGE`): m.2 còn ~230 GB → không phải thiếu chỗ. kstuff đang chạy.
+- Còn chờ: xem màn hình **Downloads/Uploads** trên PS5, khởi động/hủy mục kẹt. Pkg server vẫn phát gói
+  `FAILED` nên PS5 tải tiếp được ngay khi tác vụ chạy.
+- ✅ **Giải quyết (2026-12-23 21:38–21:41 giờ PC):** **khởi động lại PS5** (Restart, không phải Rest mode) + chạy lại
+  etaHEN → BGFT chạy lại bình thường: 7th Sector 465 MB tải trong ~3 s, Outlast 4,3 GB trong ~2 phút 20 s
+  (tải song song các đoạn 16 MB), `bgft.db` `status=1036`, cả 2 có trong `app.db` (`tbl_contentinfo`).
+- ⚠ Mỗi lần PS5 khởi động lại, dây LAN mất tín hiệu → Windows nhận là "Unidentified network" mới → đặt về
+  **Public** → Firewall chặn cổng 8800 lại. Phải chạy lại `Set-NetConnectionProfile … Private` (Bước 4 Phần A).
+
+### Giữ dây LAN PS5 ở Private vĩnh viễn (2026-12-24)
+- Thử chính sách "Unidentified Networks → Private" (registry `HKLM\SOFTWARE\Policies\…\NetworkList\Signatures\010103000F0000F0…`):
+  **không có hiệu lực ngay** (tắt/bật card → vẫn Public) và áp dụng cho MỌI mạng không xác định → đã gỡ.
+- Dùng cách hẹp: tác vụ **`PS5 PKG Hub - LAN PS5 Private`** (Task Scheduler, SYSTEM; kích hoạt khi khởi động máy và
+  sự kiện `Microsoft-Windows-NetworkProfile/Operational` 10000) chạy `C:\ProgramData\PS5PKGHub\ps5-lan-private.ps1`:
+  chỉ đổi `Ethernet 2` từ Public → Private. Đã thử: tắt/bật card → 6 s sau tự về Private (sự kiện 20002), cảnh báo trên app hết.
+  Gỡ (Admin): `schtasks /Delete /TN "PS5 PKG Hub - LAN PS5 Private" /F` rồi xóa `C:\ProgramData\PS5PKGHub`.
+- ⚠ **DPI v2 (Elf Arsenal) chết khi dây LAN rớt mà PS5 không khởi động lại**: log ghi `accept: error_code=0x000000a3`, cổng 12800
+  từ chối kết nối, FTP 2121 vẫn chạy. Phải chạy lại payload Elf Arsenal/etaHEN (hoặc khởi động lại PS5 + exploit).
+  → Không tắt/bật card mạng hay rút dây khi PS5 đang bật.

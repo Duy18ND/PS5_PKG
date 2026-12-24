@@ -35,6 +35,9 @@ class Ps5Config:
     dpi_v2_port: int
     dpi_timeout: float
     dpi_v2_submit: DpiV2Submit
+    # Read-only FTP on the PS5 (etaHEN/Elf Arsenal ftpsrv) used to see which games are installed.
+    ftp_port: int = 2121
+    library_check: bool = True
 
 
 @dataclass(frozen=True)
@@ -160,6 +163,8 @@ def parse_config(raw: dict[str, Any], base_dir: Path) -> Config:
         dpi_v2_port=_port(ps5_raw, "ps5.dpi_v2_port", 12800),
         dpi_timeout=_positive(ps5_raw, "ps5.dpi_timeout", 10.0),
         dpi_v2_submit=_dpi_v2_submit(ps5_raw),
+        ftp_port=_port(ps5_raw, "ps5.ftp_port", 2121),
+        library_check=_bool(ps5_raw, "ps5.library_check", True),
     )
 
     ui_raw = _section(raw, "ui")

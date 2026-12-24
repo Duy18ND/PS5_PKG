@@ -5,7 +5,7 @@ Install commands never call DPI here: they go through `InstallQueue` (one worker
 
 Error format: `{"detail": "<thông điệp>", "code": "<mã>"}` with codes
 not_found · invalid_state · missing_base · dpi_unavailable · file_missing · bad_name · exists ·
-too_large · incomplete · ps5_pkg · not_pkg.
+too_large · incomplete · ps5_pkg · not_pkg · busy · outside_inbox · trash_failed.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from ps5hub.install_queue import MissingBase
 from ps5hub.models import BUSY_STATUSES, InvalidTransition, Package, PackageStatus
 from ps5hub.pkg.parser import PKG_MAGIC, PS5_PKG_MAGIC
 from ps5hub.services import Services
+from ps5hub.trash import TrashError, send_to_trash
 
 log = logging.getLogger("ps5hub.api")
 
@@ -169,6 +170,12 @@ def ps5_status(request: Request, refresh: bool = False) -> dict[str, Any]:
     }
 
 
+@router.get("/ps5/library")
+def ps5_library(request: Request, refresh: bool = False) -> dict[str, Any]:
+    """Games installed on the PS5, read-only over its FTP (cached; never writes to the PS5)."""
+    return _services(request).ps5_library(refresh=refresh).to_json()
+
+
 # ---------------------------------------------------------------- catalog
 
 
@@ -197,6 +204,40 @@ def delete_package(request: Request, package_id: int) -> dict[str, Any]:
     s.catalog.delete(package_id)
     s.catalog.log(None, "delete", "ok", f"#{package_id} {pkg.path.name} (file vẫn giữ nguyên)")
     return {"deleted": package_id}
+
+
+# Only packages the PS5 has fully downloaded (DPI v2 answers after the download) may lose their file.
+_FILE_DELETABLE = frozenset({PackageStatus.SENT, PackageStatus.INSTALLED_VERIFIED})
+
+
+@router.post("/packages/{package_id}/delete-file")
+def delete_package_file(request: Request, package_id: int) -> dict[str, Any]:
+    """Move an installed package's .pkg to the Windows Recycle Bin and drop it from the catalog.
+
+    Never touches the PS5. Refused unless the package was sent (installed), its file is inside the
+    inbox folder, and the PS5 is not downloading it right now.
+    """
+    s = _services(request)
+    pkg = _require(s, package_id)
+    if pkg.status not in _FILE_DELETABLE:
+        raise ApiError(409, "invalid_state", "Chỉ xóa file khi gói đã được cài lên PS5 (trạng thái Đã gửi DPI)")
+    if not pkg.path.is_file():
+        raise ApiError(409, "file_missing", f"File {pkg.path.name} không còn trên ổ đĩa")
+    inbox = os.path.normcase(str(s.config.paths.inbox_dir.resolve()))
+    if os.path.normcase(str(pkg.path.resolve().parent)) != inbox:
+        raise ApiError(409, "outside_inbox", "Chỉ xóa được file nằm trong thư mục inbox của tool")
+    progress = s.downloads.progress(pkg.token) if pkg.token else None
+    if progress is not None and progress.active_streams > 0:
+        raise ApiError(409, "busy", "PS5 đang tải file này — chờ tải xong rồi thử lại")
+    try:
+        send_to_trash(pkg.path)
+    except TrashError as exc:
+        raise ApiError(409, "trash_failed", str(exc)) from exc
+    with contextlib.suppress(PackageNotFound):
+        s.catalog.delete(package_id)
+    s.catalog.log(None, "delete_file", "ok", f"#{package_id} {pkg.path.name} → Thùng rác (game trên PS5 giữ nguyên)")
+    log.info("Đã chuyển %s vào Thùng rác", pkg.path)
+    return {"deleted": package_id, "file_name": pkg.path.name, "freed_bytes": pkg.file_size}
 
 
 @router.post("/packages/{package_id}/rescan")
