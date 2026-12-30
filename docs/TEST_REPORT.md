@@ -9,7 +9,7 @@
 
 ## 1. Bảng tổng hợp Checklist T9
 
-| # | Hạng mục kiểm thử (`PS5_AI_TASKS.md §T9` & `T11`) | Trạng thái | Bằng chứng / Ghi chú |
+| # | Hạng mục kiểm thử (T9 & T11) | Trạng thái | Bằng chứng / Ghi chú |
 | :-- | :--- | :--- | :--- |
 | 1 | Chạy exploit + `etaHEN` → UI báo **PS5 Online** | ✅ **Đạt** | Đã xác minh trên PS5 thật (`2026-12-09`): `send_test.py` ping `192.168.13.2:12800` OK, trang DPI v2 phản hồi bình thường. |
 | 2 | Tắt PS5 / chưa chạy exploit / rút dây LAN → UI báo **Offline** rõ ràng, hàng đợi tự tạm dừng | ✅ **Đạt** | Xác minh trực tiếp ngày `2026-12-17`: `GET /api/ps5/status?refresh=true` trả `online: false`, thông điệp rõ và `network_warnings` báo ngay khi PC đang đi qua Wi-Fi (`10.10.1.18`) thay vì dây LAN tới `192.168.13.2`; preflight của `InstallQueue` chặn gửi lệnh và tự tạm dừng. |

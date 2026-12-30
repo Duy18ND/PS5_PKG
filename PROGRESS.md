@@ -10,10 +10,10 @@
 | T5 Catalog + watcher + API | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 242 test pass; đã chạy thử đầu-cuối |
 | T6 Web UI | ✅ Xong (2026-12-08; viết trong phiên bị dừng, review + kiểm tra bởi Claude Sonnet 5.5) | 5 test; đã chụp màn hình desktop + mobile |
 | T7 Send To | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 10 test mới; đã thử cài/gỡ shortcut thật |
-| T8 Review chéo | ✅ Xong (2026-12-08, Gemini) | Báo cáo `docs/REVIEW.md`: 1 nghiêm trọng, 11 trung bình, 7 nhỏ; không sửa code |
+| T8 Review chéo | ✅ Xong (2026-12-08, Gemini) | Báo cáo review (đã xóa 2026-12-30, xem git history): 1 nghiêm trọng, 11 trung bình, 7 nhỏ; không sửa code |
 | T8b Sửa theo review | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | 18/19 mục đã sửa (MIN-07 chờ T9); 354 test pass |
 | T8c Review lại T8b | ✅ Xong (2026-12-08, Gemini) | 17/18 mục Đạt, 1 Đạt một phần (`SEC-02`); 5 lỗi mới/sót (0 nghiêm trọng, 2 trung bình, 3 nhỏ); 354 test pass |
-| T8d Sửa lỗi T8c | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | NEW-01 → NEW-05 đã sửa ([REVIEW §6](docs/REVIEW.md)); 368 test pass |
+| T8d Sửa lỗi T8c | ✅ Xong (2026-12-08, Claude Sonnet 5.5) | NEW-01 → NEW-05 đã sửa; 368 test pass |
 | T9 Test PS5 thật | ⏳ Đang làm | ✅ Đã lập [docs/TEST_REPORT.md](docs/TEST_REPORT.md) (4/8 mục Đạt: PS5 online, PS5 offline + cảnh báo mạng, chặn 403 LAN/Host, 0 internet request; cài thật `PS5-Xplorer.pkg` 81 MB qua Range thành công); ⏳ chờ bật PS5 thật xác nhận mở app trên TV, Base+Update/50 GB+, rút dây LAN. **2026-12-23 (Claude Opus 5.5):** lỗi "PS5 chưa tải byte nào" = `Ethernet 2` bị Windows đổi về Public → đã đặt lại Private (UAC), cảnh báo mạng hết, PS5 đọc được file. Nhưng `7th.Sector.pkg` (#4) và `outlast.pkg` (#5): PS5 đọc header 64 KB rồi ngừng, ~90 s sau DPI trả HTTP 500 `{"res":"-1","error":"install failed"}`. Header giống hệt PS5-Xplorer đã cài được (DRM 0x0F, flags 0x0A000000) → PS5 từ chối, phía PC không lỗi (thử lại lần 3 lúc 21:09–21:11 vẫn vậy). Đã thêm gợi ý `PS5_REJECTED_HINT` (`install_queue/core.py`) khi PS5 đọc một phần file mà DPI vẫn từ chối + dòng trong bảng lỗi của Hướng dẫn; **429 test pass**; build `dist\PS5PKGHub.exe` (chưa thay exe ở gốc vì app đang chạy, chưa commit). Đọc log/`bgft.db` PS5 qua FTP passive: tác vụ BGFT được tạo nhưng không bao giờ chạy (`status=1000`), có mục kẹt `CUSA03041` 20 GB `status=1015` — chi tiết [PS5_ENV.md lần 4](docs/PS5_ENV.md); gợi ý lỗi đã sửa theo đó. ✅ **Khởi động lại PS5 + đặt lại Private → 7th Sector & Outlast cài thành công** (bgft 1036, có trong app.db). **Next (cũ):** người dùng xem lỗi trên màn hình PS5 (thông báo, Downloads, dung lượng SSD, mục tải lỗi cũ lúc 20:51/20:52) rồi bấm Cài lại |
 | T10 App .exe + SonarCloud | ✅ Xong (2026-12-09, Claude Opus 5.5) | `PS5PKGHub.exe` (pywebview/WebView2 + PyInstaller, 1 file, không console); workflow build + Release khi đẩy tag `v*`; sửa 27 lỗi SonarCloud; 383 test pass |
 | T11 Gói lớn (DPI v2 trả lời sau khi tải xong) | ✅ Code xong (2026-12-09, Claude Opus 5.5) | Theo dõi PS5 tải qua pkg server, chờ tiếp khi PS5 còn tải, UI hiện %; 397 test pass (có test đầu-cuối); ⏳ chờ thử game 50 GB+ thật |
@@ -25,12 +25,13 @@
 | T14b Giữ LAN PS5 ở Private | ✅ Xong (2026-12-24, Claude Opus 5.5) | Tác vụ `PS5 PKG Hub - LAN PS5 Private` (SYSTEM, sự kiện NetworkProfile 10000 + khởi động) → `Ethernet 2` Public→Private; thử tắt/bật card: tự về Private sau 6 s, cảnh báo app hết. Chính sách Unidentified→Private không ăn ngay → đã gỡ. ⚠ Lần thử tắt/bật card làm DPI v2 trên PS5 chết (`accept 0xa3`) → **người dùng phải chạy lại Elf Arsenal/etaHEN**. Chi tiết [PS5_ENV.md](docs/PS5_ENV.md) |
 | T15 Phát hành `v0.4.0` | ✅ Xong (2026-12-24, Claude Opus 5.5) | Nâng `0.3.4 → 0.4.0` (`pyproject.toml`, `__init__.py`); 449 test pass; `node --check` + `compileall` sạch; build exe (VersionInfo `0.4.0.0`, SHA-256 `F0A750FD…39`), smoke test exe: `/api/config` 0.4.0, `/api/ps5/library`, `app.js` mới; README thêm tính năng sau cài. Commit `766ee4d` → fast-forward `main` + tag `v0.4.0` đã push; GitHub Actions "Build exe" #51609690336 ✅ (test + build + Release), Release `v0.4.0` có `PS5PKGHub.exe` + `.sha256` |
 | T16 Test toàn bộ + `v0.4.1` | ✅ Xong (2026-12-30, Claude Opus 5.5) | Chạy lại 449 test (pass) + đọc log/DB thật → sửa 3 lỗi: (1) **Ẩn khỏi danh sách** xóa dòng SQLite nên watcher thêm lại file còn trong inbox mỗi lần mở app (thật: `FC27Unlock.pkg` bị ẩn 4 lần), game đã cài bị ẩn quay lại "chưa cài" → cột `hidden` (schema v2, tự migrate), nút **Hiện lại N gói đã ẩn**, `POST /api/catalog/unhide-all` (D23); (2) mở app khi cổng 8800 bị chiếm (8000 trống, thật 2026-12-29) → hộp thoại chung chung sau vài giây → kiểm tra trước cả 2 cổng, báo tên chương trình + PID giữ cổng; app chỉ 1 bản (mutex), mở lần 2 đưa cửa sổ cũ lên (D24); (3) lần đầu chạy hỏi tạo **lối tắt Desktop + Start Menu** (`IShellLinkW` — `WScript.Shell` hỏng với đường dẫn tiếng Việt, test bắt được). **467 test pass**; `node --check` + `compileall` sạch; build exe VersionInfo `0.4.1.0`, SHA-256 `064E98F1…5D07`; smoke test exe (thư mục sạch): `/api/config` 0.4.1, ẩn → tắt → mở lại vẫn ẩn → hiện lại, mở lần 2 thoát mã 0 sau 2 s; mở app thật qua lối tắt Desktop: DB thật lên `user_version 2`, giữ 2 game SENT. Lối tắt đã tạo: `OneDrive\Desktop\PS5 PKG Hub.lnk` + Start Menu → `D:\BAITAP\Tool\PS5\PS5PKGHub.exe`. Tag `v0.4.1` → GitHub Actions build Release |
+| T17 Dọn dự án | ✅ Xong (2026-12-30, Claude Opus 5.5) | Xóa rác local (~64 MB: `build/`, `dist/`, `PS5PKGHub.v0.3.4-old.exe`, `__pycache__`, `.pytest_cache`, `ps5hub.egg-info`, file tạm `data/tmp`); người dùng chọn xóa 3 tài liệu nội bộ `PS5_1040_PROJECT_BRIEF.md`, `PS5_AI_TASKS.md`, `docs/REVIEW.md` (còn trong git history), sửa link trỏ tới chúng; 467 test pass |
 
 ---
 
-## T8b — Sửa theo docs/REVIEW.md
+## T8b — Sửa theo báo cáo review T8
 
-**Đã làm** (chi tiết từng mục: [docs/REVIEW.md §4](docs/REVIEW.md)):
+**Đã làm**:
 - An toàn PS5: khoảng nghỉ giữa 2 lệnh tính từ lúc PS5 trả lời xong; DPI v1 có tổng thời hạn chờ;
   ping thưa hơn (UI 15 s, cache 10 s) và không ping khi đang gửi lệnh; chuẩn hóa IP/IPv6.
 - Bảo mật: tên icon an toàn ở `inspect_pkg --icon-out`; upload kiểm tra chỗ trống liên tục + tính các
@@ -47,12 +48,11 @@
 
 ## T8 — Review chéo (An toàn PS5, Bảo mật, Đúng đắn, File 50 GB+)
 
-**Đã làm** ([docs/REVIEW.md](docs/REVIEW.md)) — chỉ kiểm toán, **không sửa code nguồn**:
+**Đã làm** (báo cáo `docs/REVIEW.md`, đã xóa 2026-12-30 — còn trong git history) — chỉ kiểm toán, **không sửa code nguồn**:
 - Đọc kiểm toán toàn bộ `ps5hub/`, `ps5hub/web/static/`, `tools/`, `run.bat`, `tests/test_safety_no_internet.py` tại commit `4e0b6d4`.
 - **An toàn PS5**: không phát hiện request ra internet, không domain Sony, không bind `0.0.0.0`, không ghi/xóa trên PS5; phát hiện 3 mục trung bình (`min_gap_seconds` bị đo trước `submit_install`, `_read_reply` thiếu tổng deadline, ping TCP rỗng mỗi 5 s + chuẩn hóa IPv6).
 - **Bảo mật**: 1 lỗi **nghiêm trọng** (Path Traversal ở `tools/inspect_pkg.py --icon-out` do `content_id`/`title_id` chưa sanitize); 2 mục trung bình (`POST /api/upload` bỏ qua check ổ đĩa khi chunked/song song; CSRF chưa check `Sec-Fetch-Site`). UI không có XSS (`textContent` 100%), token 192-bit an toàn.
 - **Đúng đắn & 50 GB+**: `parse_range` không off-by-one, không chỗ nào đọc cả file 50 GB+ vào RAM; phát hiện 5 mục trung bình (`send_to_ps5.py` xóa `.part` đang ghi / so trùng bằng `st_size` / thiếu check chỗ trống ổ đĩa; race `enqueue`↔`cancel` & `cancel` reset `FAILED`; `InboxWatcher` phân biệt hoa/thường trên Windows; `PkgIncompleteError` kẹt ở `NEW`; `serve_pkg` gọi SQLite đồng bộ trên event loop) và 7 mục nhỏ.
-- **Bước tiếp theo**: đưa `docs/REVIEW.md` cho Claude Sonnet 5.5 sửa theo thứ tự ưu tiên rồi chạy lại `pytest` trước khi sang T9 trên PS5 thật.
 
 ---
 

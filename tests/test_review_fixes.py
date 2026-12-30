@@ -1,4 +1,4 @@
-"""Regression tests for the fixes made after the T8 cross-review (docs/REVIEW.md).
+"""Regression tests for the fixes made after the T8 cross-review (report removed 2026-12-30; see git history).
 
 Each test names the review item it covers.
 """

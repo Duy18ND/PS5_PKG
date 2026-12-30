@@ -1,7 +1,7 @@
 # PS5 PKG Hub — Kiến trúc (v1)
 
 > Tài liệu chuẩn cho T2–T9. Đổi interface ở đây thì phải đổi code tương ứng và ngược lại.
-> Bối cảnh: [PS5_1040_PROJECT_BRIEF.md](../PS5_1040_PROJECT_BRIEF.md) · Kế hoạch: [PS5_AI_TASKS.md](../PS5_AI_TASKS.md)
+> Tiến độ & lịch sử task: [PROGRESS.md](../PROGRESS.md)
 
 ## 1. Tổng quan
 
@@ -73,7 +73,7 @@ ps5hub/
   web/static/          index.html, app.js, style.css (không CDN)         [T6]
 tools/                 inspect_pkg.py (T2), send_test.py (T4), send_to_ps5.py + .ps1 (T7)
 tests/                 pytest
-docs/                  ARCHITECTURE.md, PS5_ENV.md (T0), REVIEW.md (T8), TEST_REPORT.md (T9)
+docs/                  ARCHITECTURE.md, PS5_ENV.md (T0), TEST_REPORT.md (T9), HUONG_DAN_SU_DUNG.md
 config.example.toml    mẫu; config.toml thật bị gitignore
 inbox/, data/          dữ liệu runtime (gitignore). data/ chứa ps5hub.sqlite3 và icons/
 ```
