@@ -184,8 +184,10 @@ class InstallQueue:
             if pkg.pkg_kind in (PkgKind.UPDATE, PkgKind.DLC) and not confirm_missing_base:
                 if not (pkg.title_id and self.catalog.has_base(pkg.title_id)):
                     raise MissingBase(package_id, pkg.title_id)
+                # include_hidden: a base the user hid after installing it is still on the PS5
                 if not any(
-                    p.pkg_kind is PkgKind.BASE and p.status in _BASE_READY for p in self.catalog.list_title(pkg.title_id)
+                    p.pkg_kind is PkgKind.BASE and p.status in _BASE_READY
+                    for p in self.catalog.list_title(pkg.title_id, include_hidden=True)
                 ):
                     raise MissingBase(package_id, pkg.title_id, base_in_catalog=True)
             pkg = self.catalog.set_status(package_id, S.QUEUED)

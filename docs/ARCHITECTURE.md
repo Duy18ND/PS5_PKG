@@ -243,7 +243,8 @@ dpi_unavailable · file_missing · bad_name · exists · too_large · incomplete
 | GET | `/api/ps5/status` | `online`: true/false/null (null = chưa có DPI client) + `message` |
 | GET | `/api/games` | `{"titles": [nhóm theo CUSA, gói theo thứ tự cài], "others": [gói chưa có metadata]}` |
 | GET | `/api/packages/{id}` | 1 gói (không bao giờ lộ token) |
-| DELETE | `/api/packages/{id}` | xóa khỏi danh mục, giữ file; 409 nếu đang QUEUED/SENDING |
+| DELETE | `/api/packages/{id}` | **ẩn** khỏi danh sách (cột `hidden`, giữ dòng + file; file đã mất → xóa dòng); 409 nếu đang QUEUED/SENDING |
+| POST | `/api/catalog/unhide-all` | hiện lại mọi gói đã ẩn (`/api/games` trả `hidden_count`) |
 | POST | `/api/packages/{id}/delete-file` | T14: chuyển `.pkg` vào Thùng rác (SHFileOperationW + FOF_ALLOWUNDO, Windows hỏi trước khi xóa hẳn) rồi xóa khỏi danh mục; chỉ khi SENT/INSTALLED_VERIFIED, file nằm trong inbox, PS5 không đang tải (409 invalid_state / file_missing / outside_inbox / busy / trash_failed) |
 | GET | `/api/ps5/library?refresh=` | T14: game đã cài trên PS5 — **chỉ đọc** `/system_data/priv/mms/app.db` (`tbl_contentinfo`) qua FTP PS5 (passive, cổng `ps5.ftp_port`), cache 60 s (refresh ≥ 10 s), không bao giờ 500; tắt bằng `ps5.library_check = false` |
 | POST | `/api/packages/{id}/rescan` | đọc lại file; 409 file_missing |
@@ -321,6 +322,8 @@ Xem [config.example.toml](../config.example.toml). `load_config` từ chối kh�
 | D21 | `Ingestor.reconcile_inbox` chạy lúc `Services.start()` (trước queue + watcher): tự `relocate` đường dẫn khi thư mục portable bị dời/chép, dọn gói chưa cài đã bị xóa lúc tắt app; kiểm tra trùng bỏ qua bản ghi lịch sử đã mất file trên đĩa | App `.exe` dạng portable lưu đường dẫn tuyệt đối trong SQLite: dời thư mục từng làm gói cũ thành "mất file" và gói thật bị đánh `INVALID` ("Trùng với gói #1") |
 | D22 | Tối ưu đường truyền `v0.3.3`: `pkg_server` đọc `buffering=0` khối `4 MB`, `timeout_keep_alive=30`, `access_log=False` (tránh ghi log trùng); `POST /api/upload` ghi `buffering=0` khối `8 MB` không sao chép kép và gọi `ingestor.handle_ready` ngay sau khi đổi tên `.part` | Tăng tốc độ stream `pkg_server` `431 → 886 MiB/s`, tốc độ upload `125 → 225 MiB/s`, và hiển thị game ngay lập tức sau upload thay vì chờ `stable_seconds` (5 s) |
 | D21 | Khi mở app, `Ingestor.reconcile_inbox` đồng bộ lại đường dẫn SQLite với `inbox_dir` trước khi chạy queue/watcher (tự cập nhật `path`/`icon_path` khi di chuyển/sao chép thư mục portable, hoặc dọn bản ghi file đã xóa lúc tắt app); kiểm tra trùng chỉ tính gói còn file trên đĩa | Di chuyển thư mục portable (`D:\BAITAP\PS5` → `D:\BAITAP\Tool\PS5`) trước đây làm bản ghi cũ kẹt đường dẫn cũ và đánh gói thật trong `inbox/` thành `INVALID` ("Trùng với gói #1") |
+| D23 | `v0.4.1`: "Ẩn khỏi danh sách" đặt cờ `packages.hidden` (schema v2, tự `ALTER TABLE` từ v1) thay vì xóa dòng; file không đổi → vẫn ẩn, file bị thay → hiện lại, file mất → xóa dòng; base đã cài bị ẩn vẫn tính là Base; trùng lặp bỏ qua dòng ẩn | Xóa dòng làm watcher thêm lại file còn trong inbox thành gói mới mỗi lần mở app (thật 2026-12-29: `FC27Unlock.pkg` bị ẩn 4 lần), game đã cài bị ẩn quay lại thành "chưa cài" |
+| D24 | `v0.4.1` app `.exe`: 1 bản duy nhất (mutex `Local\PS5PKGHub-single-instance`, mở lần 2 → đưa cửa sổ đang chạy lên trước); kiểm tra trước cổng UI + pkg bằng `bind` y như uvicorn, báo tên chương trình giữ cổng (`netstat -ano` + `QueryFullProcessImageNameW`); lần đầu chạy hỏi tạo lối tắt Desktop + Start Menu (`IShellLinkW`, không dùng `WScript.Shell` vì hỏng với đường dẫn tiếng Việt) | Thật 2026-12-29: cổng 8800 bị chiếm, 8000 trống → app qua được kiểm tra cũ, uvicorn lỗi vài giây sau với hộp thoại chung chung |
 
 ## 10. Câu hỏi mở
 

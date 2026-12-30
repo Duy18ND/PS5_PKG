@@ -43,7 +43,7 @@ Cắm dây mạng nối trực tiếp cổng LAN của PS5 với cổng LAN củ
 *(DNS trên PS5 điền `192.168.13.1`. PC không chia sẻ mạng nên PS5 hoàn toàn không ra được internet.)*
 
 ### Bước 3: Lưu IP PS5 vào `config.toml`
-1. Bấm đúp `PS5PKGHub.exe`. Lần đầu chạy, app tự tạo file `config.toml` và mở sẵn bằng Notepad.
+1. Bấm đúp `PS5PKGHub.exe`. Lần đầu chạy, app tự tạo file `config.toml` và mở sẵn bằng Notepad. App hỏi thêm **tạo lối tắt trên Desktop và Start Menu** → chọn **Yes** để lần sau mở app ngay từ màn hình Desktop.
 2. Sửa đúng dòng `ip` thành IP PS5 của bạn, giữ nguyên các dòng DPI v2 bên dưới rồi **Lưu (Ctrl+S)** và mở lại app:
 
 ```toml
@@ -117,7 +117,7 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
 - Nhìn sang TV **PS5** → vào **Downloads / Notifications** chờ cài hoàn tất → **bấm vào icon game ngay trên màn hình chính PS5 để chơi!**
 - Thẻ game hiện nhãn **`Đã có trên PS5`** khi game đã nằm trong thư viện PS5 (tool **chỉ đọc** danh sách game của PS5 qua FTP của etaHEN, khoảng 1 phút/lần — không ghi hay xóa gì trên PS5). PS5 tắt / chưa chạy etaHEN thì nhãn này tạm ẩn.
 - Cài xong muốn trống ổ PC: bấm **`Xóa file trên PC`** → file `.pkg` được chuyển vào **Thùng rác** của Windows (lỡ tay vẫn khôi phục được; game trên PS5 giữ nguyên).
-- **`Ẩn khỏi danh sách`** chỉ ẩn gói trong tool — **không** xóa game trên PS5, **không** xóa file trên PC.
+- **`Ẩn khỏi danh sách`** chỉ ẩn gói trong tool — **không** xóa game trên PS5, **không** xóa file trên PC. Mở lại app gói vẫn ẩn; muốn xem lại bấm **`Hiện lại … gói đã ẩn`** (cạnh bộ lọc).
 - **Xóa game trên PS5**: làm trên PS5 (chọn game → nút **Options** → **Xóa**). Tool không gỡ cài được game vì DPI v2 chỉ có lệnh cài.
 
 ---
@@ -132,7 +132,7 @@ New-NetFirewallRule -DisplayName "PS5 PKG Hub - pkg server (chi PS5)" -Direction
 | **`Đường mạng tới PS5 đã đổi`** / **`PS5 không cùng mạng với IP PC`** | Mở app lúc dây LAN tới PS5 chưa cắm (app đã chọn IP Wi-Fi) → cắm dây, **tắt app rồi mở lại**. App không gửi lệnh nào khi gặp lỗi này. |
 | **`… là PKG định dạng PS5`** | File `.pkg` gốc của PS5 (`\x7fFIH`, ví dụ gói unlock/DLC PS5) — tool chỉ cài được **PKG PS4** (fPKG `CUSA…`). |
 | **`PS5 đã tải x% rồi ngừng…`** | Đầy ổ SSD PS5, lỏng dây LAN, hoặc PS5 bị tắt giữa chừng → kiểm tra trên PS5 rồi bấm **Cài lại**. |
-| **`Cổng 8000 đang bận`** | App đang mở ở một cửa sổ khác → tắt cửa sổ cũ đi. |
+| **`Cổng 8000/8800 (…) đang bị chương trình khác dùng: <tên.exe> (PID …)`** | App báo đúng chương trình đang giữ cổng. Là `PS5PKGHub.exe`/`python.exe` chạy ngầm → **Task Manager → End task** rồi mở lại; chương trình khác → đổi `port` trong `config.toml`. *(Bấm mở app lần 2 khi app đang chạy thì app chỉ đưa cửa sổ đang mở lên trước.)* |
 | **`Không tìm được IP LAN của PC`** | Dây LAN chưa cắm chặt hoặc chưa đặt IP tĩnh ở **Bước 2 (Phần A)**. |
 | **`Ổ đĩa không đủ chỗ`** | Ổ cứng chứa thư mục `inbox\` trên PC sắp đầy → dọn bớt ổ đĩa. |
 

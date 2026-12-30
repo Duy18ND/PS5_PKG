@@ -72,6 +72,7 @@ def test_js_only_calls_real_api_endpoints() -> None:
         "/api/queue",
         "/api/logs",
         "/api/upload",
+        "/api/catalog/unhide-all",
     )
     referenced = set(re.findall(r'"(/api/[^"]+)"', js))
     assert referenced, "Không tìm thấy endpoint /api/* nào trong app.js"

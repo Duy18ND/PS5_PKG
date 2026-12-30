@@ -185,7 +185,18 @@ def list_games(request: Request) -> dict[str, Any]:
     return {
         "titles": [group_json(g) for g in s.catalog.list_grouped()],
         "others": [package_json(p) for p in s.catalog.list_ungrouped()],
+        "hidden_count": s.catalog.hidden_count(),
     }
+
+
+@router.post("/catalog/unhide-all")
+def unhide_all(request: Request) -> dict[str, Any]:
+    """Show again every package hidden with "Ẩn khỏi danh sách"."""
+    s = _services(request)
+    ids = s.catalog.unhide_all()
+    if ids:
+        s.catalog.log(None, "unhide", "ok", f"Hiện lại {len(ids)} gói đã ẩn")
+    return {"unhidden": ids}
 
 
 @router.get("/packages/{package_id}")
@@ -195,15 +206,20 @@ def get_package(request: Request, package_id: int) -> dict[str, Any]:
 
 @router.delete("/packages/{package_id}")
 def delete_package(request: Request, package_id: int) -> dict[str, Any]:
-    """Remove from the catalog only. The .pkg file stays on disk (it would be re-added by the
-    watcher only if it changes)."""
+    """Hide from the lists ("Ẩn khỏi danh sách"). The .pkg file stays on disk and the row is kept, so the
+    watcher does not re-add it at the next start; it shows again if the file changes (or "Hiện lại")."""
     s = _services(request)
     pkg = _require(s, package_id)
     if pkg.status in BUSY_STATUSES:
         raise ApiError(409, "invalid_state", "Gói đang trong hàng đợi cài — hủy khỏi hàng đợi trước")
-    s.catalog.delete(package_id)
-    s.catalog.log(None, "delete", "ok", f"#{package_id} {pkg.path.name} (file vẫn giữ nguyên)")
-    return {"deleted": package_id}
+    if pkg.path.is_file():
+        s.catalog.hide(package_id)
+        log_id = package_id
+    else:  # nothing left on disk to keep out of sight
+        s.catalog.delete(package_id)
+        log_id = None
+    s.catalog.log(log_id, "hide", "ok", f"#{package_id} {pkg.path.name} (file vẫn giữ nguyên)")
+    return {"deleted": package_id, "hidden": True}
 
 
 # Only packages the PS5 has fully downloaded (DPI v2 answers after the download) may lose their file.

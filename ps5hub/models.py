@@ -126,6 +126,7 @@ class Package:
     error: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    hidden: bool = False  # "Ẩn khỏi danh sách": kept (so the watcher does not re-add it) but not listed
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,9 @@
 - `set_status` enforces `models.ALLOWED_TRANSITIONS`.
 - Tokens: `secrets.token_urlsafe(24)`, never derived from the path; rotated when the file changes.
 - `delete()` removes the row (and the cached icon) only — never the .pkg file.
+- `hide()` keeps the row but leaves it out of the lists: deleting it instead made the watcher re-add the
+  still-present file as a brand-new package at the next start (seen 2026-12-29: hidden 4 times). A hidden
+  file that changes on disk is shown again.
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ from ps5hub.models import (
     can_transition,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS packages (
@@ -51,7 +54,8 @@ CREATE TABLE IF NOT EXISTS packages (
     error         TEXT,
     token         TEXT    NOT NULL UNIQUE,
     created_at    TEXT    NOT NULL,
-    updated_at    TEXT    NOT NULL
+    updated_at    TEXT    NOT NULL,
+    hidden        INTEGER NOT NULL DEFAULT 0     -- 1 = "Ẩn khỏi danh sách"
 );
 CREATE INDEX IF NOT EXISTS idx_packages_title   ON packages(title_id);
 CREATE INDEX IF NOT EXISTS idx_packages_content ON packages(content_id, app_ver);
@@ -158,6 +162,9 @@ class Catalog:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA)
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(packages)")}
+            if "hidden" not in columns:  # v1 database (≤ 0.4.0)
+                conn.execute("ALTER TABLE packages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     # ------------------------------------------------------------ files
@@ -189,6 +196,8 @@ class Catalog:
 
             pkg = _row_to_package(row)
             if pkg.file_size == file_size and pkg.file_mtime_ns == mtime_ns:
+                if pkg.hidden:  # the user hid this exact file: keep it out of sight, do not re-parse
+                    return RegisterResult(pkg, needs_parse=False)
                 if pkg.error and pkg.status in (
                     PackageStatus.PARSED,
                     PackageStatus.SENT,
@@ -203,7 +212,7 @@ class Catalog:
             conn.execute(
                 "UPDATE packages SET file_size = ?, file_mtime_ns = ?, status = ?, token = ?, sha256 = NULL,"
                 " content_id = NULL, title_id = NULL, title = NULL, app_ver = NULL, version = NULL,"
-                " category = NULL, pkg_kind = 'unknown', error = NULL, updated_at = ? WHERE id = ?",
+                " category = NULL, pkg_kind = 'unknown', error = NULL, hidden = 0, updated_at = ? WHERE id = ?",
                 (file_size, mtime_ns, PackageStatus.NEW.value, _new_token(), now, pkg.id),
             )
             self._remove_icon(pkg)
@@ -219,13 +228,13 @@ class Catalog:
             if info.content_id:
                 rows = conn.execute(
                     "SELECT id, path FROM packages WHERE content_id = ? AND app_ver IS ? AND id != ?"
-                    " AND status NOT IN ('new', 'invalid')",
+                    " AND status NOT IN ('new', 'invalid') AND hidden = 0",
                     (info.content_id, info.app_ver, package_id),
                 ).fetchall()
             else:  # no CONTENT_ID (homebrew): "" would match every other id-less package
                 rows = conn.execute(
                     "SELECT id, path FROM packages WHERE content_id = '' AND title_id = ? AND pkg_kind = ?"
-                    " AND app_ver IS ? AND id != ? AND status NOT IN ('new', 'invalid')",
+                    " AND app_ver IS ? AND id != ? AND status NOT IN ('new', 'invalid') AND hidden = 0",
                     (info.title_id, info.pkg_kind.value, info.app_ver, package_id),
                 ).fetchall()
             dup = next((r for r in rows if Path(r["path"]).is_file()), None)
@@ -329,22 +338,30 @@ class Catalog:
         return _row_to_package(row) if row else None
 
     def list_all(self) -> list[Package]:
+        """Every row, hidden ones included (startup recovery / inbox reconcile)."""
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM packages ORDER BY id").fetchall()
         return [_row_to_package(r) for r in rows]
 
-    def list_title(self, title_id: str) -> list[Package]:
+    def list_visible(self) -> list[Package]:
         with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM packages WHERE title_id = ?", (title_id,)).fetchall()
+            rows = conn.execute("SELECT * FROM packages WHERE hidden = 0 ORDER BY id").fetchall()
+        return [_row_to_package(r) for r in rows]
+
+    def list_title(self, title_id: str, *, include_hidden: bool = False) -> list[Package]:
+        """Packages of a title in install order. include_hidden: also those the user hid (e.g. a sent base)."""
+        sql = "SELECT * FROM packages WHERE title_id = ?" + ("" if include_hidden else " AND hidden = 0")
+        with self._connect() as conn:
+            rows = conn.execute(sql, (title_id,)).fetchall()
         return sorted((_row_to_package(r) for r in rows), key=install_sort_key)
 
     def list_grouped(self) -> list[TitleGroup]:
-        """Packages with a title_id, grouped per title, each group sorted in install order.
+        """Visible packages with a title_id, grouped per title, each group sorted in install order.
 
         Groups are sorted by title name. Packages without metadata (NEW/INVALID) are in list_ungrouped().
         """
         groups: dict[str, list[Package]] = {}
-        for pkg in self.list_all():
+        for pkg in self.list_visible():
             if pkg.title_id:
                 groups.setdefault(pkg.title_id, []).append(pkg)
         result = []
@@ -357,7 +374,25 @@ class Catalog:
         return result
 
     def list_ungrouped(self) -> list[Package]:
-        return [p for p in self.list_all() if not p.title_id]
+        return [p for p in self.list_visible() if not p.title_id]
+
+    def hidden_count(self) -> int:
+        with self._connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM packages WHERE hidden = 1").fetchone()[0]
+
+    def hide(self, package_id: int) -> Package:
+        """Leave a package out of the lists (row, status and history kept). Never touches the file."""
+        with self._tx() as conn:
+            self._get(conn, package_id)
+            conn.execute("UPDATE packages SET hidden = 1, updated_at = ? WHERE id = ?", (_now(), package_id))
+            return self._get(conn, package_id)
+
+    def unhide_all(self) -> list[int]:
+        """Show every hidden package again. Returns their ids."""
+        with self._tx() as conn:
+            ids = [r["id"] for r in conn.execute("SELECT id FROM packages WHERE hidden = 1 ORDER BY id")]
+            conn.execute("UPDATE packages SET hidden = 0, updated_at = ? WHERE hidden = 1", (_now(),))
+        return ids
 
     def has_base(self, title_id: str) -> bool:
         with self._connect() as conn:
@@ -448,4 +483,5 @@ def _row_to_package(sql_row: sqlite3.Row) -> Package:
         error=row["error"],
         created_at=datetime.fromisoformat(row["created_at"]),
         updated_at=datetime.fromisoformat(row["updated_at"]),
+        hidden=bool(row.get("hidden", 0)),
     )

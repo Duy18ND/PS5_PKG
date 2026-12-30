@@ -84,7 +84,8 @@ class Ingestor:
         pkg = self.catalog.get_by_path(Path(path))
         if pkg is None:
             return
-        if pkg.status in _KEEP_WHEN_REMOVED:
+        # A hidden row is dropped with its file: kept, it would also hide a later copy of the same file.
+        if pkg.status in _KEEP_WHEN_REMOVED and not pkg.hidden:
             if pkg.error == REMOVED_ERROR:
                 return
             self.catalog.set_error(pkg.id, REMOVED_ERROR)

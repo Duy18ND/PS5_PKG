@@ -177,7 +177,7 @@ def test_delete_keeps_file(services: Services) -> None:
     pid = add_pkg(services, "a.pkg")
     resp = client_for(services).delete(f"/api/packages/{pid}")
     assert resp.status_code == 200
-    assert services.catalog.get(pid) is None
+    assert services.catalog.get(pid).hidden  # kept (hidden), so the watcher does not re-add it
     assert (services.config.paths.inbox_dir / "a.pkg").exists()
 
 

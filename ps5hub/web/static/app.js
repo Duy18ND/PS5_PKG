@@ -912,6 +912,10 @@
       }, 0);
 
     $("badge-games-count").textContent = String(titles.length + others.length);
+    const hiddenCount = (state.games && state.games.hiddenCount) || 0;
+    const unhideBtn = $("btn-unhide");
+    unhideBtn.textContent = "Hiện lại " + hiddenCount + " gói đã ẩn";
+    unhideBtn.hidden = hiddenCount === 0;
     $("catalog-stats").textContent =
       titles.length + " game · " + totalPackages + " gói · " + formatBytes(totalBytes) + libraryStatsText();
     $("catalog-stats").title =
@@ -1383,7 +1387,8 @@
       title: "Ẩn gói khỏi danh sách?",
       message: "Ẩn “" + (pkg.title || pkg.file_name) + "” khỏi danh sách của tool?",
       detail:
-        "Chỉ ẩn trong tool: game trên PS5 KHÔNG bị xóa, file " + pkg.file_name + " trên PC vẫn giữ nguyên. " +
+        "Chỉ ẩn trong tool: game trên PS5 KHÔNG bị xóa, file " + pkg.file_name + " trên PC vẫn giữ nguyên " +
+        "(mở lại app vẫn ẩn; muốn xem lại: nút “Hiện lại … gói đã ẩn” cạnh bộ lọc). " +
         "Muốn xóa game trên PS5: chọn game trên PS5 → nút Options → Xóa.",
       okLabel: "Ẩn khỏi danh sách",
       cancelLabel: "Giữ lại",
@@ -1404,6 +1409,21 @@
     } finally {
       state.busyPackages.delete(pkg.id);
       renderGames();
+    }
+  }
+
+  async function handleUnhideAll() {
+    const btn = $("btn-unhide");
+    btn.disabled = true;
+    try {
+      const data = await apiFetch("/api/catalog/unhide-all", { method: "POST" });
+      const n = Array.isArray(data.unhidden) ? data.unhidden.length : 0;
+      showToast("Đã hiện lại " + n + " gói", "ok");
+      await refreshGamesAndQueue();
+    } catch (err) {
+      showToast(err.message || "Không thể hiện lại các gói đã ẩn", "danger");
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -1840,6 +1860,7 @@
       state.games = {
         titles: Array.isArray(data.titles) ? data.titles : [],
         others: Array.isArray(data.others) ? data.others : [],
+        hiddenCount: Number(data.hidden_count) || 0,
       };
       state.gamesError = null;
       state.gamesLoaded = true;
@@ -1997,6 +2018,7 @@
       });
     });
 
+    $("btn-unhide").addEventListener("click", handleUnhideAll);
     $("btn-queue-pause").addEventListener("click", handlePauseQueue);
     $("btn-queue-resume").addEventListener("click", handleResumeQueue);
 
